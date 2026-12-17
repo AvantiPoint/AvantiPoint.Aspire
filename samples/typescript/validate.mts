@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { createBuilder, VectorizeMetric } from './.aspire/modules/aspire.mjs';
 
 const builder = await createBuilder();
@@ -83,5 +84,8 @@ const configProbe = await builder.addExecutable('config-probe', 'node', '.', ['-
 await configProbe.createExecutionConfiguration().withEnvironmentVariablesConfig().build(builder.executionContext());
 assert.ok(environmentCallbackCompleted, 'Environment callbacks must execute across the TypeScript-to-.NET connection');
 console.log('TypeScript interop passed: resource identity, references, enum, overloads, Worker/Pages/AI/Container options and environment callbacks.');
+if (process.env.CLOUDFLARE_INTEROP_SUCCESS_FILE) {
+    await writeFile(process.env.CLOUDFLARE_INTEROP_SUCCESS_FILE, 'passed\n', { flag: 'wx' });
+}
 // This consumer intentionally exercises only model construction. Do not build/run/deploy the model.
 process.exit(0);

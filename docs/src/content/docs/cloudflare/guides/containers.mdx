@@ -84,14 +84,14 @@ await api.publishAsCloudflareContainer({
 
 ## Environment & configuration
 
-The project's resolved environment variables — connection strings from `WithReference`, anything from `WithEnvironment` — are injected into the container via the Worker's `envVars`, so your app reads its configuration exactly as it does locally. Local-only variables (OpenTelemetry endpoints, service-discovery URLs, the local listen URL) are filtered out.
+The publisher discovers runtime binding names from `WithReference` and `WithEnvironment` without embedding their values in generated Worker code. Configure each name on the target Worker as a Cloudflare secret or non-secret string binding, as appropriate. Local-only variables (OpenTelemetry endpoints, service-discovery URLs, and the local listen URL) are filtered out. The generated Linux runtime image currently supports ASP.NET Core applications targeting `net10.0`.
 
 <Tabs syncKey="apphost-language">
 <TabItem label="C#">
 
 ```csharp
 builder.AddProject<Projects.Api>("api")
-    .WithReference(uploads)               // an R2 bucket — its connection string is injected
+    .WithReference(uploads)               // an R2 bucket — the deployed Worker supplies its connection setting
     .WithEnvironment("FEATURE_FLAG", "on")
     .PublishAsCloudflareContainer();
 ```
@@ -109,10 +109,10 @@ await builder.addProject('api', '../Api/Api.csproj')
 </TabItem>
 </Tabs>
 
-At deploy, the R2 connection string resolves to the **real** R2 endpoint and credentials, so the container reaches R2 in production with no code change.
+Configure `ConnectionStrings__uploads` as a Worker secret containing the production R2 connection string before routing traffic to the container. In a local run, the same reference still points the app at the emulator.
 
 :::note
-Values are resolved at deploy time and embedded in the generated Worker (which Cloudflare stores privately per account). Set deploy credentials (`CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) before `aspire deploy` so they resolve. Generated Worker files can contain credentials in plaintext. Keep publish output private; never attach generated Worker artifacts, `.aspire` output, or unredacted logs to issues or pull requests. Promoting secret values to Cloudflare Worker secrets is a planned enhancement.
+Deploy-time credentials authorize resource provisioning; they do not become container runtime bindings automatically. Set runtime secrets on the Worker through Cloudflare's secret UI or Wrangler, and use string variables for non-secret configuration. A missing or non-string binding fails before the container starts. When upgrading from versions that embedded values, replace any generated output before reuse and assess whether credentials appeared in retained artifacts.
 :::
 
 

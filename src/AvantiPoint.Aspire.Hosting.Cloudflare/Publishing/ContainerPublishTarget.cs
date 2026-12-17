@@ -40,6 +40,9 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
         }
 
         Directory.CreateDirectory(workingDirectory);
+        // Do not leave a stale generated Worker available after a failed regeneration.
+        var workerPath = Path.Combine(workingDirectory, "worker.js");
+        File.Delete(workerPath);
 
         // 1. Build the app into <workdir>/app (the Dockerfile copies this in).
         logger.LogInformation("Publishing project '{Project}' for the Cloudflare Container...", resource.Name);
@@ -54,15 +57,16 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
             throw new InvalidOperationException($"dotnet publish failed for '{resource.Name}' (exit {publish.ExitCode}).\n{publish.StandardError}");
         }
 
-        // 2. Resolve the app's environment (connection strings, WithEnvironment) so the container receives it.
-        var environment = await ContainerEnvironment.ResolveAsync(resource, logger).ConfigureAwait(false);
-        logger.LogInformation("Injecting {Count} environment variable(s) into container '{Worker}'.", environment.Count, annotation.WorkerName);
+        // 2. Collect binding names only. Cloudflare supplies the values at runtime.
+        var executionContext = context.Services.GetRequiredService<DistributedApplicationExecutionContext>();
+        var bindingNames = await ContainerEnvironment.CollectBindingNamesAsync(resource, executionContext, cancellationToken).ConfigureAwait(false);
+        logger.LogInformation("Declaring {Count} runtime binding(s) for container '{Worker}'.", bindingNames.Count, annotation.WorkerName);
 
         // 3. Generate the Dockerfile, Worker shim, package.json and wrangler.jsonc.
         await File.WriteAllTextAsync(Path.Combine(workingDirectory, "Dockerfile"),
             DockerfileGenerator.Generate(assemblyName, annotation.Port), cancellationToken).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(workingDirectory, "worker.js"),
-            WorkerShimGenerator.GenerateWorker(annotation.ClassName, annotation.BindingName, annotation.Port, annotation.SleepAfter, environment), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(workerPath,
+            WorkerShimGenerator.GenerateWorker(annotation.ClassName, annotation.BindingName, annotation.Port, annotation.SleepAfter, bindingNames), cancellationToken).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(workingDirectory, "package.json"),
             WorkerShimGenerator.GeneratePackageJson(annotation.WorkerName), cancellationToken).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(workingDirectory, "wrangler.jsonc"),

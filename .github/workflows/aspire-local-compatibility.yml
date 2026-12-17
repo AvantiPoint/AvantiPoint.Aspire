@@ -1,0 +1,66 @@
+name: Aspire local compatibility
+
+on:
+  push:
+    branches: [ds/aspire-17-upgrade]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  CI: true
+
+jobs:
+  local-compatibility:
+    name: C# and TypeScript AppHosts without cloud credentials
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: |
+          npm ci --prefix samples/playground/CloudflarePlayground.Web
+          npm ci --prefix samples/typescript
+          npm install --global wrangler
+          dotnet tool install Aspire.Cli --version 17.0.2 --tool-path "$RUNNER_TEMP/aspire"
+          echo "$RUNNER_TEMP/aspire" >> "$GITHUB_PATH"
+      - name: Build and test solution with local Docker only
+        run: |
+          docker info --format '{{.ServerVersion}}'
+          dotnet test --solution AvantiPoint.Aspire.slnx -c Release
+      - name: Restore generated TypeScript SDK
+        working-directory: samples/typescript
+        run: |
+          aspire restore --non-interactive
+          npm run check
+      - name: Verify TypeScript hosted model through Aspire RPC
+        working-directory: samples/typescript
+        run: |
+          export CLOUDFLARE_INTEROP_TEST=1
+          export CLOUDFLARE_INTEROP_SUCCESS_FILE="$RUNNER_TEMP/aspire-interop-passed"
+          timeout 180s aspire run --non-interactive > "$RUNNER_TEMP/aspire-interop.log" 2>&1 &
+          apphost=$!
+          trap 'kill "$apphost" 2>/dev/null || true' EXIT
+          for second in $(seq 1 170); do
+            if [[ -f "$CLOUDFLARE_INTEROP_SUCCESS_FILE" ]]; then
+              grep -Fx passed "$CLOUDFLARE_INTEROP_SUCCESS_FILE"
+              exit 0
+            fi
+            if ! kill -0 "$apphost" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/aspire-interop.log"
+          echo "::error::TypeScript AppHost did not complete the Cloudflare compatibility assertions."
+          exit 1

@@ -1,46 +1,40 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
-using Microsoft.Extensions.Logging;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
 
-/// <summary>
-/// Resolves the environment variables (connection strings, <c>WithEnvironment</c> values) that should be
-/// injected into a Cloudflare Container, filtering out variables that are only meaningful for local runs.
-/// </summary>
+/// <summary>Collects Worker binding names without resolving connection strings or other values.</summary>
 internal static class ContainerEnvironment
 {
-    /// <summary>Resolves the resource's environment variables to concrete values, filtered for container use.</summary>
-    public static async Task<IReadOnlyDictionary<string, string>> ResolveAsync(IResource resource, ILogger logger)
+    public static async Task<IReadOnlyList<string>> CollectBindingNamesAsync(
+        IResource resource, DistributedApplicationExecutionContext executionContext, CancellationToken cancellationToken)
     {
-        if (resource is not IResourceWithEnvironment environmentResource)
+        if (resource is not IResourceWithEnvironment)
         {
-            return new Dictionary<string, string>();
+            return [];
         }
 
-        try
+        var context = new EnvironmentCallbackContext(executionContext, resource, cancellationToken: cancellationToken);
+        foreach (var annotation in resource.Annotations.OfType<EnvironmentCallbackAnnotation>())
         {
-            var values = await environmentResource
-                .GetEnvironmentVariableValuesAsync(DistributedApplicationOperation.Run)
-                .ConfigureAwait(false);
-            return Filter(values);
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await annotation.Callback(context).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Application callbacks can include values in their exceptions; do not copy them into build logs.
+                throw new InvalidOperationException(
+                    $"Could not discover runtime binding names for '{resource.Name}'. Review the AppHost environment configuration.");
+            }
         }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Could not resolve environment variables for '{Resource}'. Ensure deploy credentials " +
-                "(CLOUDFLARE_ACCOUNT_ID, R2 keys, ...) are set. The container will start without injected configuration.",
-                resource.Name);
-            return new Dictionary<string, string>();
-        }
+
+        return context.EnvironmentVariables.Keys
+            .Where(key => !IsLocalOnly(key))
+            .OrderBy(key => key, StringComparer.Ordinal)
+            .ToArray();
     }
-
-    /// <summary>Drops variables that point at local-run-only infrastructure (telemetry, service discovery, the local listen URL).</summary>
-    public static IReadOnlyDictionary<string, string> Filter(IReadOnlyDictionary<string, string> values)
-        => values
-            .Where(kvp => !IsLocalOnly(kvp.Key))
-            .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal);
 
     private static bool IsLocalOnly(string key)
         => key.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)
