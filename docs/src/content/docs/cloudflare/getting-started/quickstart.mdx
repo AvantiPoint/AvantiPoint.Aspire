@@ -24,18 +24,18 @@ In development, prefer [user-secrets](https://learn.microsoft.com/aspnet/core/se
 
 ## 2. Install packages and wire up the AppHost
 
-Use an Aspire 13.6 CLI and an SDK supporting the `net10.0` target. Install matching available AvantiPoint 13.6 packages from your package feed. Replace the package-version placeholder with that available version.
+Use an Aspire 17.0 CLI and an SDK supporting the `net10.0` target. Install matching available AvantiPoint 17.0 packages from your package feed. Replace the package-version placeholder with that available version.
 
 <Tabs syncKey="apphost-language">
 <TabItem label="C#">
 
 ```bash
-export AVANTIPOINT_VERSION="<available-13.6-package-version>"
+export AVANTIPOINT_VERSION="<available-17.0-package-version>"
 dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare --version "$AVANTIPOINT_VERSION"
 dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.R2 --version "$AVANTIPOINT_VERSION"
 dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.Pages --version "$AVANTIPOINT_VERSION"
 dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Extensions --version "$AVANTIPOINT_VERSION"
-dotnet add AppHost/AppHost.csproj package Aspire.Hosting.JavaScript --version 13.6.0
+dotnet add AppHost/AppHost.csproj package Aspire.Hosting.JavaScript --version 17.0.2
 dotnet add AppHost/AppHost.csproj reference Api/Api.csproj
 ```
 
@@ -49,13 +49,13 @@ Create `aspire.config.json` alongside `apphost.mts`:
 ```json
 {
   "appHost": { "path": "apphost.mts", "language": "typescript/nodejs" },
-  "sdk": { "version": "13.6.0" },
+  "sdk": { "version": "17.0.2" },
   "packages": {
-    "Aspire.Hosting.JavaScript": "13.6.0",
-    "AvantiPoint.Aspire.Hosting.Cloudflare": "<available-13.6-package-version>",
-    "AvantiPoint.Aspire.Hosting.Cloudflare.R2": "<available-13.6-package-version>",
-    "AvantiPoint.Aspire.Hosting.Cloudflare.Pages": "<available-13.6-package-version>",
-    "AvantiPoint.Aspire.Hosting.Extensions": "<available-13.6-package-version>"
+    "Aspire.Hosting.JavaScript": "17.0.2",
+    "AvantiPoint.Aspire.Hosting.Cloudflare": "<available-17.0-package-version>",
+    "AvantiPoint.Aspire.Hosting.Cloudflare.R2": "<available-17.0-package-version>",
+    "AvantiPoint.Aspire.Hosting.Cloudflare.Pages": "<available-17.0-package-version>",
+    "AvantiPoint.Aspire.Hosting.Extensions": "<available-17.0-package-version>"
   }
 }
 ```
@@ -150,7 +150,7 @@ Each resource resolves the single Cloudflare environment for you. With more than
 In the API (or any service) project:
 
 ```bash
-dotnet add Api/Api.csproj package AvantiPoint.Aspire.Cloudflare.R2 --version "<available-13.6-package-version>"
+dotnet add Api/Api.csproj package AvantiPoint.Aspire.Cloudflare.R2 --version "<available-17.0-package-version>"
 ```
 
 ```csharp

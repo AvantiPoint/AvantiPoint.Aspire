@@ -1,8 +1,8 @@
 # Cloudflare TypeScript AppHost
 
-This sample uses the official Aspire 13.6.0 TypeScript AppHost toolchain. The CLI generates `.aspire/modules/aspire.mts` from the same .NET hosting integrations used by C# AppHosts; these are not JavaScript client libraries or a replacement orchestration implementation.
+This sample uses the official Aspire 17.0.2 TypeScript AppHost toolchain. The CLI generates `.aspire/modules/aspire.mts` from the same .NET hosting integrations used by C# AppHosts; these are not JavaScript client libraries or a replacement orchestration implementation.
 
-Install the Aspire 13.6 CLI and Node.js, then run these commands in this directory:
+Install the Aspire 17.0 CLI and Node.js, then run these commands in this directory:
 
 ```sh
 npm ci
@@ -50,4 +50,4 @@ Remove-Item Env:CLOUDFLARE_INTEROP_TEST
 
 The assertions require neither cloud credentials nor Docker. Aspire records the `TypeScript interop passed` message in its CLI log; if the CLI remains at `Connecting to AppHost` after that message, press Ctrl+C to stop it. The .NET test suite also checks capability-id uniqueness, exported resource types and the background dispatch needed by synchronous C# configuration callbacks that re-enter the remote host.
 
-Official references: [Aspire 13.6 release](https://github.com/microsoft/aspire/releases/tag/v13.6.0), [TypeScript AppHost example](https://github.com/microsoft/aspire/tree/v13.6.0/playground/TypeScriptAppHost), [export attribute](https://github.com/microsoft/aspire/blob/v13.6.0/src/Aspire.Hosting/Ats/AspireExportAttribute.cs), and [remote-host protocol](https://github.com/microsoft/aspire/blob/v13.6.0/src/Aspire.Hosting.RemoteHost/README.md).
+Official references: [Aspire 17.0 release](https://github.com/microsoft/aspire/releases/tag/v17.0.2), [TypeScript AppHost example](https://github.com/microsoft/aspire/tree/v17.0.2/playground/TypeScriptAppHost), [export attribute](https://github.com/microsoft/aspire/blob/v17.0.2/src/Aspire.Hosting/Ats/AspireExportAttribute.cs), and [remote-host protocol](https://github.com/microsoft/aspire/blob/v17.0.2/src/Aspire.Hosting.RemoteHost/README.md).
