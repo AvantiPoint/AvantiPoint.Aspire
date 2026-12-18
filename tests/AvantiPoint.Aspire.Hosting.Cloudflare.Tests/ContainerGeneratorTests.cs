@@ -121,6 +121,8 @@ public class ContainerGeneratorTests
 
             Assert.Equal(new[] { "ConnectionStrings__catalog", "ConnectionStrings__uploads", "FEATURE_FLAG" }, bindings.Names);
             Assert.Equal(!disableForwardedHeaders, bindings.EnableForwardedHeaders);
+            Assert.True(bindings.EnableInMemoryRetry);
+            Assert.Contains("""values.OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY = "in_memory";""", worker);
             Assert.DoesNotContain("local-only-value", worker);
             Assert.DoesNotContain("r2.cloudflarestorage.com", worker);
             Assert.DoesNotContain("Provider=D1", worker);

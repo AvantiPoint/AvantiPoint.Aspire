@@ -1,4 +1,5 @@
 using AvantiPoint.Aspire.Cloudflare.R2;
+using CloudflarePlayground;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,9 +9,12 @@ using Microsoft.Extensions.Logging;
 // NOT deployed to Cloudflare (excluded from the manifest in the AppHost).
 
 var builder = Host.CreateApplicationBuilder(args);
+builder.AddServiceDefaults();
 builder.AddR2Client("uploads");
 
 using var host = builder.Build();
+// Start the telemetry providers before the one-shot upload, then flush on shutdown.
+await host.StartAsync();
 
 var logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Seeder");
 var r2 = host.Services.GetRequiredService<IR2Client>();
@@ -29,8 +33,9 @@ const string Data = """
 }
 """;
 
-logger.LogInformation("Uploading '{Key}' to R2 bucket '{Bucket}'...", Key, r2.BucketName);
+logger.LogInformation("Uploading playground data to R2.");
 
 await r2.PutObjectAsync(Key, Data, "application/json");
 
-logger.LogInformation("Seed complete: '{Key}' uploaded to '{Bucket}'.", Key, r2.BucketName);
+logger.LogInformation("Uploaded playground data to R2.");
+await host.StopAsync();

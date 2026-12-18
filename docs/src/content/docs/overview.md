@@ -18,6 +18,8 @@ The packages share a few conventions, so once you've learned one integration the
 | --- | --- | --- |
 | **[Cloudflare](../cloudflare/getting-started/introduction/)** | Available | Provision and deploy to Cloudflare — R2, D1, AI, Vectorize, KV, Queues, Workers, Containers, Pages, Hyperdrive, and custom domains. |
 
+The [Aspire Dashboard on Cloudflare](../cloudflare/dashboard/deployment/) is enabled by default for deployment. It has its own access controls, resource inventory and telemetry endpoint. Local runs keep the standard Aspire Dashboard.
+
 ## Shared building blocks
 
 - **[Deployment parameters](../extensions/deployment-parameters/)** (`AvantiPoint.Aspire.Hosting.Extensions`) — `AddDeploymentParameter`, a provider-agnostic helper for parameters that are required at deploy but optional in local development.

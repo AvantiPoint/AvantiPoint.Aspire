@@ -43,13 +43,13 @@ public class CloudflareEnvironmentTests
     }
 
     [Fact]
-    public void AddCloudflareEnvironment_Always_Requires_UserDetailsRead_Scope()
+    public void AddCloudflareEnvironment_Does_Not_Require_User_Profile_Access()
     {
         var builder = DistributedApplication.CreateBuilder(Array.Empty<string>());
 
         var cf = builder.AddCloudflareEnvironment();
 
-        Assert.Contains(CloudflareScopes.UserDetailsRead, cf.Resource.RequiredScopes);
+        Assert.DoesNotContain(CloudflareScopes.UserDetailsRead, cf.Resource.RequiredScopes);
     }
 
     [Fact]

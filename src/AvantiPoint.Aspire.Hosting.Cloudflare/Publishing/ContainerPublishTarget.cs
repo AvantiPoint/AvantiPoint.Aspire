@@ -3,8 +3,11 @@ using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Dotnet;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Api;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Cli;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Telemetry;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing.Generators;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
@@ -63,6 +66,9 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
         // 2. Collect binding names only. Cloudflare supplies the values at runtime.
         var executionContext = context.Services.GetRequiredService<DistributedApplicationExecutionContext>();
         var bindingNames = await ContainerEnvironment.CollectBindingNamesAsync(resource, executionContext, cancellationToken).ConfigureAwait(false);
+        annotation.PublishedBindingNames = bindingNames.Names;
+        annotation.UsesDashboardTelemetry = bindingNames.Telemetry is not null;
+        annotation.AllowsDashboardRestart = bindingNames.RestartWorker is not null;
         logger.LogInformation("Declaring {Count} runtime binding(s) for container '{Worker}'.", bindingNames.Count, annotation.WorkerName);
 
         // 3. Generate the Dockerfile, Worker shim, package.json and wrangler.jsonc.
@@ -90,14 +96,34 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
             ?? throw new InvalidOperationException($"Container artifacts for '{resource.Name}' were not generated. Run the publish step first.");
 
         logger.LogInformation("Deploying container Worker '{Worker}' to Cloudflare...", annotation.WorkerName);
-        await wrangler.RunAsync(
-            ["deploy"],
-            workingDirectory: workingDirectory,
-            apiToken: context.ApiToken,
-            accountId: context.AccountId,
-            logger: logger,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var dashboard = annotation.Environment.Dashboard;
+        var secrets = ContainerTelemetry.CreateSecrets(context.AccountId, annotation.WorkerName,
+            annotation.UsesDashboardTelemetry, dashboard?.TelemetryToken,
+            annotation.AllowsDashboardRestart, dashboard?.CommandToken);
+        using var http = context.Services.GetRequiredService<IHttpClientFactory>().CreateClient("CloudflareDashboard");
+        var management = new DashboardApiClient(http, context.ApiToken);
+        var host = context.Services.GetRequiredService<IHostEnvironment>();
+        var options = annotation.Environment.DashboardOptions;
+        var ownership = new ContainerSecretOwnership(context.AccountId, annotation.WorkerName,
+            dashboard?.ApplicationName ?? options.ApplicationName ?? host.ApplicationName,
+            dashboard?.EnvironmentName ?? options.EnvironmentName ?? $"{annotation.Environment.Name}-{host.EnvironmentName}");
+        secrets = await ownership.PrepareAsync(management, secrets, cancellationToken).ConfigureAwait(false);
+        if (secrets.Count != 0)
+        {
+            await WorkerSecretDeployment.DeployAsync(wrangler, context, workingDirectory, secrets, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await wrangler.RunAsync(
+                ["deploy"],
+                workingDirectory: workingDirectory,
+                apiToken: context.ApiToken,
+                accountId: context.AccountId,
+                logger: logger,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
 
+        await ownership.CleanupAsync(management, cancellationToken).ConfigureAwait(false);
         logger.LogInformation("Deployed container Worker '{Worker}'.", annotation.WorkerName);
 
         // Attach any custom domains (Workers custom domains; Cloudflare manages DNS + SSL).

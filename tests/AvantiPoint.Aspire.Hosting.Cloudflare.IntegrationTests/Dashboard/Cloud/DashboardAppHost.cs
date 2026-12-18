@@ -1,0 +1,245 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Xml.Linq;
+
+namespace AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.Dashboard.Cloud;
+
+internal sealed class DashboardAppHost : IDisposable
+{
+    public const string PackageVariable = "AVP_DASHBOARD_TEST_PACKAGE";
+    private const string PackageName = "AvantiPoint.Aspire.Hosting.Cloudflare";
+    private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("aspire-dashboard-");
+    public string Name { get; } = $"avpit-{Guid.NewGuid():N}";
+
+    public async Task PrepareAsync(CancellationToken ct)
+    {
+        var package = Environment.GetEnvironmentVariable(PackageVariable);
+        if (string.IsNullOrWhiteSpace(package) || !File.Exists(package))
+            throw new InvalidOperationException("Supply a built Cloudflare hosting package through AVP_DASHBOARD_TEST_PACKAGE.");
+        package = Path.GetFullPath(package);
+        using var archive = ZipFile.OpenRead(package);
+        using var metadata = archive.GetEntry(PackageName + ".nuspec")?.Open()
+            ?? throw new InvalidDataException("Unexpected NuGet package.");
+        var version = XDocument.Load(metadata).Descendants().Single(x => x.Name.LocalName == "version").Value;
+
+        // Exercise public API and runtime content as a consumer outside this solution.
+        var project = new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+            new XElement("PropertyGroup",
+                new XElement("OutputType", "Exe"),
+                new XElement("TargetFramework", "net10.0"),
+                new XElement("ImplicitUsings", "enable"),
+                new XElement("RestoreAdditionalProjectSources", Path.GetDirectoryName(package))),
+            new XElement("ItemGroup",
+                new XElement("PackageReference", new XAttribute("Include", "Aspire.Hosting.AppHost"), new XAttribute("Version", "17.0.2")),
+                new XElement("PackageReference", new XAttribute("Include", PackageName), new XAttribute("Version", $"[{version}]"))));
+        project.Save(Path.Combine(root.FullName, "Probe.csproj"));
+        await File.WriteAllTextAsync(Path.Combine(root.FullName, "AppHost.cs"), """
+            using AvantiPoint.Aspire.Hosting.Cloudflare;
+            using Microsoft.Extensions.DependencyInjection;
+
+            if (args.Contains("--verify-assets"))
+            {
+                var assembly = typeof(CloudflareDashboardExtensions).Assembly;
+                foreach (var suffix in new[] { "Dashboard.Assets.worker.mjs", "Dashboard.Assets.ingestion.mjs",
+                    "Dashboard.Assets.Dockerfile", "AvantiPoint.Aspire.Cloudflare.ResourceService.dll",
+                    "AvantiPoint.Aspire.Cloudflare.ResourceService.runtimeconfig.json",
+                    "AvantiPoint.Aspire.Cloudflare.ResourceService.deps.json", "Grpc.AspNetCore.Server.dll", "Google.Protobuf.dll" })
+                {
+                    var asset = assembly.GetManifestResourceNames().Single(n => n.EndsWith(suffix, StringComparison.Ordinal));
+                    using var stream = assembly.GetManifestResourceStream(asset);
+                    if (stream is null || stream.Length == 0) throw new InvalidOperationException($"Missing {suffix}");
+                }
+                Console.WriteLine("Verified Dashboard package assets.");
+                return;
+            }
+
+            var builder = DistributedApplication.CreateBuilder(args);
+            var name = Environment.GetEnvironmentVariable("AVP_FIXTURE_NAME") ?? throw new InvalidOperationException();
+            var environment = builder.AddCloudflareEnvironment("isolated").WithDashboard(options =>
+            {
+                options.ApplicationName = name;
+                options.EnvironmentName = "isolated";
+                options.AccessMode = CloudflareDashboardAccessMode.ExplicitUsers;
+                options.AllowedEmails = Environment.GetEnvironmentVariable("AVP_FIXTURE_EMAIL");
+                options.Version = Environment.GetEnvironmentVariable("AVP_FIXTURE_VERSION");
+                options.ExportWorkerTelemetry = true;
+            });
+            environment.AddCloudflareWorker(name, "worker");
+            if (Environment.GetEnvironmentVariable("AVP_FIXTURE_OFFLINE") == "1")
+            {
+                foreach (var client in new[] { "ICloudflareApiClient", "CloudflareDashboard", "DashboardRegistry" })
+                    builder.Services.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => new OfflineResponses());
+            }
+            builder.Build().Run();
+            """, ct);
+        // Only the outbound account and registry transports are replaced. The installed
+        // Aspire CLI, AppHost, pipeline, image verification and publishers all run normally.
+        await File.WriteAllTextAsync(Path.Combine(root.FullName, "OfflineResponses.cs"), """
+            using System.Security.Cryptography;
+            using System.Text.Json;
+
+            internal sealed class OfflineResponses : HttpMessageHandler
+            {
+                protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+                {
+                    const string account = "11111111111111111111111111111111";
+                    if (request.Method != HttpMethod.Get)
+                        throw new InvalidOperationException("The package publish test must not modify cloud resources.");
+                    var uri = request.RequestUri!;
+                    var body = (uri.Host, uri.AbsolutePath) switch
+                    {
+                        ("api.cloudflare.com", "/client/v4/accounts/" + account + "/tokens/verify") =>
+                            JsonSerializer.SerializeToUtf8Bytes(new { success = true, result = new { id = "test-token", status = "active" } }),
+                        ("api.cloudflare.com", "/client/v4/accounts/" + account + "/workers/subdomain") =>
+                            JsonSerializer.SerializeToUtf8Bytes(new { success = true, result = new { subdomain = "offline-test" } }),
+                        ("mcr.microsoft.com", "/v2/aspire/dashboard/manifests/17.0.1") =>
+                            JsonSerializer.SerializeToUtf8Bytes(new
+                            {
+                                schemaVersion = 2, mediaType = "application/vnd.oci.image.index.v1+json",
+                                manifests = new[] { new { platform = new { os = "linux", architecture = "amd64" }, digest = "sha256:" + new string('a', 64) } }
+                            }),
+                        _ => throw new InvalidOperationException($"Unexpected publish operation: {uri.Host}{uri.AbsolutePath}")
+                    };
+                    var response = new HttpResponseMessage { Content = new ByteArrayContent(body) };
+                    response.Content.Headers.ContentType = new("application/json");
+                    if (uri.Host == "mcr.microsoft.com")
+                        response.Headers.Add("Docker-Content-Digest", "sha256:" + Convert.ToHexStringLower(SHA256.HashData(body)));
+                    return Task.FromResult(response);
+                }
+            }
+            """, ct);
+        var worker = root.CreateSubdirectory("worker");
+        await File.WriteAllTextAsync(Path.Combine(worker.FullName, "wrangler.jsonc"), JsonSerializer.Serialize(new
+        {
+            name = Name, main = "worker.js", compatibility_date = "2026-10-01", workers_dev = true, preview_urls = false
+        }), ct);
+        await File.WriteAllTextAsync(Path.Combine(worker.FullName, "worker.js"), """
+            export default { fetch() { console.log("Dashboard isolated probe"); return new Response("Dashboard isolated probe"); } };
+            """, ct);
+
+        await RunAsync("dotnet", ["build", "Probe.csproj", "-c", "Release"], null, ct);
+        var binary = Path.Combine(root.FullName, "bin", "Release", "net10.0");
+        using var packed = archive.GetEntry($"lib/net10.0/{PackageName}.dll")!.Open();
+        using var loaded = File.OpenRead(Path.Combine(binary, PackageName + ".dll"));
+        if (!SHA256.HashData(packed).SequenceEqual(SHA256.HashData(loaded)))
+            throw new InvalidOperationException("A different cached package was restored. Build a fresh package version or use an isolated NuGet cache.");
+        var result = await RunAsync("dotnet", [Path.Combine(binary, "Probe.dll"), "--verify-assets"], null, ct);
+        if (!result.Contains("Verified Dashboard package assets.", StringComparison.Ordinal))
+            throw new InvalidOperationException("The standalone AppHost did not validate embedded resources.");
+    }
+
+    public async Task PublishOfflineAsync(CancellationToken ct)
+    {
+        const string account = "11111111111111111111111111111111";
+        const string version = "17.0.1";
+        const string token = "dummy-publish-token";
+        var owner = "aspire-" + Convert.ToHexStringLower(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{account}\n{Name}\nisolated")))[..24];
+        await AspireAsync("publish", new Dictionary<string, string>
+        {
+            ["AVP_FIXTURE_OFFLINE"] = "1", ["AVP_FIXTURE_NAME"] = Name, ["AVP_FIXTURE_VERSION"] = version,
+            ["AVP_FIXTURE_EMAIL"] = "dashboard@example.invalid",
+            ["CLOUDFLARE_ACCOUNT_ID"] = account, ["CLOUDFLARE_API_TOKEN"] = token
+        }, ct);
+        await VerifyArtifactsAsync(owner, version, [token], ct);
+        var output = Path.Combine(root.FullName, "publish", owner);
+        using var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "wrangler.jsonc"), ct));
+        var vars = config.RootElement.GetProperty("vars");
+        if (vars.GetProperty("DASHBOARD_HOST").GetString() != $"{owner}.offline-test.workers.dev" ||
+            vars.GetProperty("ACCESS_AUD").GetString() != "")
+            throw new InvalidOperationException("Offline publish must produce an isolated, locked Dashboard.");
+        using var inventory = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "resources.json"), ct));
+        if (!inventory.RootElement.GetProperty("resources").EnumerateArray().Any(resource =>
+            resource.GetProperty("name").GetString() == Name && resource.GetProperty("type").GetString() == "Worker"))
+            throw new InvalidOperationException("Expected the AppHost Worker in the Dashboard inventory.");
+        if (!File.Exists(Path.Combine(output, "resource-service", "AvantiPoint.Aspire.Cloudflare.ResourceService.dll")))
+            throw new InvalidOperationException("The publish output is missing its Resource Service.");
+    }
+
+    public Task<string> AspireAsync(string command, IReadOnlyDictionary<string, string> variables, CancellationToken ct)
+    {
+        List<string> args = [command, "--apphost", "Probe.csproj", "--output-path", "publish", "--environment", "Isolated",
+            "--non-interactive", "--pipeline-log-level", "information"];
+        if (command == "destroy") args.Add("--yes");
+        return RunAsync("aspire", args, variables, ct);
+    }
+
+    private async Task<string> RunAsync(string executable, IReadOnlyList<string> args,
+        IReadOnlyDictionary<string, string>? variables, CancellationToken ct)
+    {
+        var info = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = root.FullName,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        if (OperatingSystem.IsWindows() && executable is "aspire" or "wrangler")
+        {
+            info.FileName = "cmd.exe";
+            info.ArgumentList.Add("/c");
+            info.ArgumentList.Add(executable);
+        }
+        foreach (var argument in args) info.ArgumentList.Add(argument);
+        foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("DASHBOARD_TEST_", StringComparison.OrdinalIgnoreCase)
+            || k.StartsWith("CLOUDFLARE_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CF_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            info.Environment.Remove(key);
+        info.Environment.Remove("AVP_FIXTURE_OFFLINE");
+        if (variables is not null)
+            foreach (var pair in variables) info.Environment[pair.Key] = pair.Value;
+        using var process = Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {executable}.");
+        var stdout = process.StandardOutput.ReadToEndAsync(ct);
+        var stderr = process.StandardError.ReadToEndAsync(ct);
+        try { await process.WaitForExitAsync(ct); }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            throw;
+        }
+
+        var data = await stdout;
+        var diagnostic = await stderr;
+        var output = executable == "wrangler" ? data : data + "\n" + diagnostic;
+        // CLI output may contain operator identity, tokens or API payloads. Never print it in a live test.
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"{executable} {args[0]} failed (exit {process.ExitCode})." +
+                (variables is null || variables.ContainsKey("AVP_FIXTURE_OFFLINE") ? "\n" + output : $" Isolated test resource {Name}."));
+        return output;
+    }
+
+    public async Task VerifyArtifactsAsync(string owner, string version, IEnumerable<string> secrets, CancellationToken ct)
+    {
+        var directory = Path.Combine(root.FullName, "publish", owner);
+        var dockerfile = await File.ReadAllTextAsync(Path.Combine(directory, "Dockerfile"), ct);
+        if (!dockerfile.Contains($":{version}@sha256:", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Expected a pinned Dashboard image at version {version}.");
+        foreach (var file in new[] { "Dockerfile", "resources.json", "worker.mjs", "wrangler.jsonc", "ingestion/worker.mjs", "ingestion/wrangler.jsonc" })
+        {
+            var content = await File.ReadAllTextAsync(Path.Combine(directory, file), ct);
+            if (secrets.Any(value => content.Contains(value, StringComparison.Ordinal)))
+                throw new InvalidOperationException($"Deployment artifact {file} contains a test credential.");
+        }
+    }
+
+    public async Task VerifyRegistryEmptyAsync(string owner, string account, string token, CancellationToken ct)
+    {
+        var environment = new Dictionary<string, string>
+        {
+            ["CLOUDFLARE_API_TOKEN"] = token, ["CLOUDFLARE_ACCOUNT_ID"] = account
+        };
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var output = await RunAsync("wrangler", ["containers", "images", "list", "--json"], environment, ct);
+            using var images = JsonDocument.Parse(output);
+            if (!images.RootElement.EnumerateArray().Any(image => image.GetProperty("name").GetString() == owner
+                && image.GetProperty("tags").GetArrayLength() != 0))
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        }
+        throw new InvalidOperationException($"Unexpected Cloudflare registry tags for {owner}.");
+    }
+
+    public void Dispose() => root.Delete(recursive: true);
+}

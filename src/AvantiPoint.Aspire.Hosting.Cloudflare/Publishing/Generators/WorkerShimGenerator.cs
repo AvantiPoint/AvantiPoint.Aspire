@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Telemetry;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Publishing.Generators;
 
@@ -21,6 +22,7 @@ internal static class WorkerShimGenerator
                 super(ctx, env);
                 const values = Object.create(null);
                 {{(bindings.EnableForwardedHeaders ? """values.ASPNETCORE_FORWARDEDHEADERS_ENABLED = "true";""" : "")}}
+                {{(bindings.EnableInMemoryRetry ? """values.OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY = "in_memory";""" : "")}}
                 for (const name of {{JsonSerializer.Serialize(bindings.Names)}}) {
                   const value = env[name];
                   if (typeof value !== "string") {
@@ -28,17 +30,87 @@ internal static class WorkerShimGenerator
                   }
                   values[name] = value;
                 }
+                {{(bindings.Telemetry is { } telemetry ? GenerateTelemetry(telemetry) : "")}}
                 this.envVars = values;
               }
+              {{(bindings.RestartWorker is not null ? RestartMethod : "")}}
             }
 
             export default {
               async fetch(request, env) {
+                {{(bindings.RestartWorker is { } worker ? GenerateRestartHandler(worker, bindingName) : "")}}
                 return getContainer(env.{{bindingName}}).fetch(request);
               },
             };
 
             """;
+
+    private static string GenerateTelemetry(ContainerTelemetry telemetry)
+        => $$"""
+            const token = env.{{ContainerTelemetry.IngestionSecret}};
+            if (typeof token !== "string" || !token) throw new Error("Missing Dashboard ingestion credential");
+            values.OTEL_EXPORTER_OTLP_ENDPOINT = {{JsonSerializer.Serialize(telemetry.Endpoint)}};
+            values.OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf";
+            values.OTEL_EXPORTER_OTLP_HEADERS = "Authorization=Bearer%20" + encodeURIComponent(token);
+            values.OTEL_SERVICE_NAME ??= {{JsonSerializer.Serialize(telemetry.ServiceName)}};
+            const defaults = {{JsonSerializer.Serialize(telemetry.Attributes)}}.split(",");
+            const attributes = (values.OTEL_RESOURCE_ATTRIBUTES ?? "").split(",").filter(Boolean);
+            const provided = new Set(attributes.map(attribute => attribute.split("=", 1)[0].trim()));
+            values.OTEL_RESOURCE_ATTRIBUTES = [
+              ...attributes, ...defaults.filter(attribute => !provided.has(attribute.split("=", 1)[0]))
+            ].join(",");
+            """;
+
+    private static string GenerateRestartHandler(string worker, string bindingName)
+        => $$"""
+            const url = new URL(request.url);
+            if (url.pathname === "/_aspire/restart") {
+              const denied = () => new Response(null, { status: 403 });
+              const timestamp = request.headers.get("X-Aspire-Timestamp") ?? "";
+              const nonce = request.headers.get("X-Aspire-Nonce") ?? "";
+              const signature = request.headers.get("X-Aspire-Signature") ?? "";
+              const secret = env.{{ContainerTelemetry.RestartSecret}};
+              if (url.protocol !== "https:" || request.method !== "POST" || url.search ||
+                  !/^[0-9]{10}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 60 ||
+                  !/^[0-9a-f]{32}$/i.test(nonce) || !/^[0-9a-f]{64}$/i.test(signature) ||
+                  typeof secret !== "string" || !/^[0-9a-f]{64}$/i.test(secret)) return denied();
+              const decode = hex => Uint8Array.from(hex.match(/../g), pair => parseInt(pair, 16));
+              const key = await crypto.subtle.importKey("raw", decode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+              const message = new TextEncoder().encode({{JsonSerializer.Serialize(worker)}} + "\n" + timestamp + "\n" + nonce);
+              if (!await crypto.subtle.verify("HMAC", key, decode(signature), message)) return denied();
+              try {
+                const restarted = await getContainer(env.{{bindingName}}).restartFromDashboard(nonce, Number(timestamp));
+                return new Response(null, { status: restarted ? 204 : 409 });
+              } catch {
+                return new Response(null, { status: 503 });
+              }
+            }
+            """;
+
+    // The singleton's transactional storage survives container restarts and isolate eviction.
+    // Only successfully verified requests reach this RPC, so unauthenticated input cannot fill storage.
+    private const string RestartMethod = """
+        async restartFromDashboard(nonce, issued) {
+          if (this.restarting) return false;
+          this.restarting = true;
+          try {
+            const accepted = await this.ctx.storage.transaction(async txn => {
+              const now = Date.now() / 1000;
+              if (Math.abs(now - issued) > 60) return false;
+              const recent = (await txn.get("aspire:restarts") ?? []).filter(item => item.issued + 60 >= now);
+              if (recent.some(item => item.nonce === nonce) || recent.length >= 64) return false;
+              await txn.put("aspire:restarts", [...recent, { nonce, issued }]);
+              return true;
+            });
+            if (!accepted) return false;
+            await this.destroy();
+            await this.startAndWaitForPorts();
+            return true;
+          } finally {
+            this.restarting = false;
+          }
+        }
+        """;
 
     public static string GeneratePackageJson(string workerName)
         => $$"""

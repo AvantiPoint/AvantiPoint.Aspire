@@ -1,6 +1,7 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.D1;
 
@@ -11,8 +12,10 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.D1;
 /// the hood, so the local emulator is a faithful backend.
 /// </summary>
 [AspireExport]
-public sealed class D1DatabaseResource : Resource, IResourceWithConnectionString, ICloudflareResource
+public sealed class D1DatabaseResource : Resource, IResourceWithConnectionString, ICloudflareResource, IDashboardMetadata
 {
+    (string Type, string? Id) IDashboardMetadata.Identity => ("D1", DatabaseName);
+
     internal D1DatabaseResource(string name, CloudflareEnvironmentResource environment, string databaseName)
         : base(name)
     {

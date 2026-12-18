@@ -25,8 +25,27 @@ function render(app, data) {
       <h1>${data.title}</h1>
       <p style="color:#555;">${data.tagline}</p>
       <ul>${features}</ul>
+      <button type="button" id="visit">Record a visit in D1</button>
+      <output id="visits" aria-live="polite"></output>
       <p style="color:#888; font-size: 0.85rem;">Data served from R2 via the API.</p>
     </main>`;
+
+  const button = app.querySelector('#visit');
+  const status = app.querySelector('#visits');
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      const response = await fetch(`${apiUrl}/visits`, { method: 'POST' });
+      if (!response.ok) throw new Error();
+      const { visits } = await response.json();
+      status.textContent = `Visits recorded: ${visits}`;
+    } catch {
+      status.textContent = 'Could not record this visit.';
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 
 load();

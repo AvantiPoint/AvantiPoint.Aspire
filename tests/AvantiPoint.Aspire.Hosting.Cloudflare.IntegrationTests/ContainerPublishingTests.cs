@@ -36,7 +36,7 @@ public class ContainerPublishingTests
                 """, ct);
 
             var builder = DistributedApplication.CreateBuilder(["--operation", "publish", "--output-path", directory.FullName]);
-            var environment = builder.AddCloudflareEnvironment();
+            var environment = builder.AddCloudflareEnvironment().WithDashboard(false);
             var setting = builder.AddParameter("setting", () => "private-build-value", secret: true);
             builder.AddDotnetProject("probe", project)
                 .WithHttpEndpoint()

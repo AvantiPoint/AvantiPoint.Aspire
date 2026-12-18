@@ -1,0 +1,167 @@
+---
+title: "Deploy the Aspire Dashboard"
+description: "Deploy the official Aspire Dashboard to Cloudflare from C# or TypeScript with Cloudflare Access, CI policies and separate telemetry and browser hostnames."
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`AddCloudflareEnvironment()` includes the official Aspire Dashboard by default. It shows the resources deployed to that environment and accepts OpenTelemetry data from your services. The local `aspire run` Dashboard stays on your development machine.
+
+:::caution
+A deployment adds billable resources even for an AppHost that otherwise provisions only storage. Review [costs and retention](../operations/) or [disable deployment](#disable-deployment) before the first release.
+:::
+
+## Before you start
+
+- Follow the [quickstart](../../getting-started/quickstart/) for Aspire 17.0.2, .NET 10 and the AvantiPoint 17.0 packages. The Dashboard ships with `AvantiPoint.Aspire.Hosting.Cloudflare`.
+- Prepare a Workers Paid account with Containers, a Workers subdomain (or custom hostnames for both endpoints) and an existing Cloudflare Zero Trust organization with a team domain. Check the [Cloudflare identity provider](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/cloudflare/) and the [permissions table](../../getting-started/api-tokens/#dashboard-permissions).
+- Install Docker with Linux AMD64 image support and Wrangler 4 with support for Containers and `deploy --secrets-file`.
+- Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` on the deployment host. Use a user token with User Details Read for the default interactive policy. Set `CLOUDFLARE_DASHBOARD_READ_TOKEN` to a separate [read-only token](../../getting-started/api-tokens/#live-resource-token) for live status. Store credentials in a secret manager.
+
+## Interactive deployment
+
+These minimal AppHosts deploy one API and a Dashboard. Create a .NET 10 web project at `../Api/Api.csproj` relative to your AppHost. Use a dedicated test account or environment for your first deployment.
+
+<Tabs syncKey="apphost-language">
+<TabItem label="C#">
+
+Install `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet` and `AvantiPoint.Aspire.Hosting.Cloudflare` in the AppHost. Use the following `AppHost.cs`.
+
+```csharp
+using Aspire.Hosting;
+using AvantiPoint.Aspire.Hosting.Cloudflare;
+
+var builder = DistributedApplication.CreateBuilder(args);
+builder.AddCloudflareEnvironment();
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsCloudflareContainer();
+builder.Build().Run();
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+Use the [TypeScript package setup](../../getting-started/quickstart/) with `Aspire.Hosting.Dotnet` and `AvantiPoint.Aspire.Hosting.Cloudflare` in `aspire.config.json`. Run `aspire restore` and use the following `apphost.mts`.
+
+```typescript
+import { createBuilder } from './.aspire/modules/aspire.mjs';
+
+const builder = await createBuilder();
+await builder.addCloudflareEnvironment();
+await builder.addDotnetProject('api', '../Api/Api.csproj')
+    .publishAsCloudflareContainer();
+await builder.build().run();
+```
+
+</TabItem>
+</Tabs>
+
+From the AppHost directory, run `aspire deploy`. Open the Dashboard URL reported by deployment and sign in with the Cloudflare identity that owns the user token. Confirm the application and environment in **Resources**. Call the API and check [telemetry](../telemetry/) if you have enabled instrumentation.
+
+## Who can sign in?
+
+A hostname-based Cloudflare Access application protects the browser endpoint, including Dashboard WebSocket traffic. The Worker validates the signed Access token, issuer, audience, lifetime and user identity. Machine exporters use [separate authentication](../telemetry/) on a different hostname.
+
+| `AccessMode` | Audience |
+| --- | --- |
+| `DeployerOnly` (default) | The user identified by the deployment token, with membership in the target Cloudflare account. |
+| `ExplicitUsers` | The exact email addresses in `AllowedEmails`, separated by commas. The Cloudflare identity provider's account membership restrictions still apply. |
+| `AccountMembers` | Members of the target Cloudflare account who authenticate through the Cloudflare identity provider. |
+
+The default session lasts eight hours. Restrict access to people who should see service metadata and application logs. If you enable [restart](../resources/#optional-container-restart), all authorized Dashboard users can use it.
+
+The deployment reuses the Cloudflare identity provider. If it is absent, creation needs write permission and must be safe for other Access applications. Ask an administrator to enable it first if any unrelated applications inherit all login methods. The provider is shared and remains after cleanup.
+
+## CI deployments
+
+For CI or account-owned deployment tokens, replace the environment declaration with the example below. Set the application and environment names consistently across builds and replace the example email addresses. The following example keeps status polling enabled, disables native Worker exports and limits browser sessions to four hours.
+
+<Tabs syncKey="apphost-language">
+<TabItem label="C#">
+
+```csharp
+builder.AddCloudflareEnvironment().WithDashboard(options =>
+{
+    options.ApplicationName = "orders";
+    options.EnvironmentName = "staging";
+    options.AccessMode = CloudflareDashboardAccessMode.ExplicitUsers;
+    options.AllowedEmails = "alex@example.com,sam@example.com";
+    options.SessionDuration = "4h";
+    options.PollSeconds = 120;
+    options.ExportWorkerTelemetry = false;
+});
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript
+import { CloudflareDashboardAccessMode } from './.aspire/modules/aspire.mjs';
+
+const environment = await builder.addCloudflareEnvironment();
+await environment.configureDashboard(async options => {
+    await options.applicationName.set('orders');
+    await options.environmentName.set('staging');
+    await options.accessMode.set(CloudflareDashboardAccessMode.ExplicitUsers);
+    await options.allowedEmails.set('alex@example.com,sam@example.com');
+    await options.sessionDuration.set('4h');
+    await options.pollSeconds.set(120);
+    await options.exportWorkerTelemetry.set(false);
+});
+```
+
+</TabItem>
+</Tabs>
+
+Inject the credentials from your CI secret store, supply any deployment parameters and run `aspire deploy --non-interactive`. The deployment token authorizes provisioning. The email list controls which people can open the UI. To deploy without Cloudflare polling, set `LiveResources` to `false` and omit the read token.
+
+## Custom hostnames
+
+Use two distinct hostnames on zones in your Cloudflare account. The first serves the Dashboard. The second receives OTLP traffic. Leave the defaults to use generated Workers hostnames. Replace the environment declaration or apply these calls to your existing environment.
+
+<Tabs syncKey="apphost-language">
+<TabItem label="C#">
+
+```csharp
+builder.AddCloudflareEnvironment()
+    .WithDashboardDomain("dashboard.example.com", "otlp.example.com")
+    .WithDashboardVersion("17.0.1");
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript
+const environment = await builder.addCloudflareEnvironment();
+await environment.withDashboardDomain('dashboard.example.com', {
+    ingestionDomain: 'otlp.example.com'
+});
+await environment.withDashboardVersion('17.0.1');
+```
+
+</TabItem>
+</Tabs>
+
+Use lowercase DNS hostnames without a scheme, port, path or wildcard. Leave each hostname unset for the corresponding account-assigned `workers.dev` address. Deployment refuses to replace existing DNS records or move an existing Worker to another hostname. Run `aspire do cloudflare-destroy-dashboard-cloudflare` with the original settings before changing those hostnames. Replace the final `cloudflare` with the environment resource name. Set `Domain` for the browser and `IngestionDomain` for telemetry. Check the zones, DNS and TLS before routing traffic. Avoid overlapping Access policies or a browser login challenge on the ingestion hostname. Review [version selection and hostname changes](../operations/) before changing an existing deployment.
+
+## Disable deployment
+
+Replace the original environment declaration. Apply this setting last, because configuring the Dashboard, version or domain enables it again. This skips Dashboard management and leaves the normal local Dashboard available. To remove previously deployed resources, see [cleanup](../operations/#cleanup).
+
+<Tabs syncKey="apphost-language">
+<TabItem label="C#">
+
+```csharp
+builder.AddCloudflareEnvironment().WithDashboard(false);
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```typescript
+const environment = await builder.addCloudflareEnvironment();
+await environment.withDashboard({ enabled: false });
+```
+
+</TabItem>
+</Tabs>

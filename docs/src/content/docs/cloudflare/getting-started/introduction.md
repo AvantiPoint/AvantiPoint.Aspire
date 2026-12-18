@@ -6,6 +6,10 @@ description: "Model Cloudflare resources in an Aspire AppHost with C# or TypeScr
 
 The **Cloudflare** integration (part of [AvantiPoint Aspire](../../../overview/)) lets you model your Cloudflare resources in your Aspire AppHost and deploy them with `aspire deploy`.
 
+:::note
+`AddCloudflareEnvironment()` includes the [Aspire Dashboard](../../dashboard/deployment/) in deployments, even for a single data service. Review the extra [permissions](../api-tokens/#dashboard-permissions), Docker and Wrangler requirements and [costs](../../dashboard/operations/) before deploying. To omit it, use `.WithDashboard(false)` in C# or the [TypeScript equivalent](../../dashboard/deployment/#disable-deployment). Local runs are unchanged.
+:::
+
 ## How it works
 
 AppHost examples provide synchronized **C#** and **TypeScript** tabs. Both use the same .NET hosting integrations and deployment behavior. See the [quickstart](../quickstart/) for package setup and builder initialization. The consuming .NET service-client examples remain C#; these packages do not provide JavaScript runtime clients.

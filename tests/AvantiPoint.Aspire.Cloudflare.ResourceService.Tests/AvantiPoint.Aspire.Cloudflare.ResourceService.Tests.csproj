@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="GitHubActionsTestLogger" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <ProjectReference Include="../../src/AvantiPoint.Aspire.Cloudflare.ResourceService/AvantiPoint.Aspire.Cloudflare.ResourceService.csproj" />
+  </ItemGroup>
+</Project>

@@ -51,7 +51,7 @@ public class CloudflarePublishingTests
             """, ct);
 
         var builder = DistributedApplication.CreateBuilder(["--operation", "publish", "--output-path", directory]);
-        var environment = builder.AddCloudflareEnvironment();
+        var environment = builder.AddCloudflareEnvironment().WithDashboard(false);
         var bucket = environment.AddR2Bucket("uploads", bucketName: name).RunAsEmulator().AllowDeletion();
         builder.AddCloudflareWorker(name, directory);
         Assert.False(bucket.Resource.UseEmulator);

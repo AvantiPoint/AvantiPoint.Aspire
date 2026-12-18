@@ -1,0 +1,71 @@
+---
+title: "Dashboard telemetry"
+description: "Route OpenTelemetry logs, traces and metrics from Cloudflare Containers and Workers into Aspire, manage authentication keys and forward to a second backend."
+---
+
+The Dashboard has separate HTTPS endpoints for people and exporters. Browser traffic uses Cloudflare Access. The ingestion Worker accepts authenticated OTLP/HTTP traffic on the ingestion hostname. A browser session does not authorize an export.
+
+## Application containers
+
+With `TelemetryEnabled` and `AutomaticTelemetry` enabled, the integration configures managed application containers for OTLP over HTTP/protobuf. It sets the endpoint, protocol and authentication headers and supplies the Aspire resource name as `OTEL_SERVICE_NAME`. Resource attributes include the application namespace, deployment environment and Cloudflare platform.
+
+Aspire links the resource to its telemetry using the service name and, when present, the instance ID. The generated configuration leaves `service.instance.id` unset for a single instance. An application that supplies its own `service.name` or `service.instance.id` can appear as a separate telemetry source.
+
+The application must emit telemetry. For an Aspire service using Service Defaults, call `builder.AddServiceDefaults()` and check that it enables the OTLP exporter for the signals you need. For a custom OpenTelemetry setup, configure logging, tracing and metrics and enable the OTLP exporter. Send a request through an instrumented route to generate data. Filter by service name and use the trace ID to connect a request to its logs.
+
+| Setting | Effect |
+| --- | --- |
+| `TelemetryEnabled = false` | Disable hosted telemetry ingestion. Resource inventory and Cloudflare console queries are independent. |
+| `AutomaticTelemetry = false` | Leave application container exporter settings to the application. |
+| `OverrideTelemetry = true` | Opt in to replacing conflicting AppHost exporter settings. Review the destination and any existing credentials before enabling. |
+| `ExportWorkerTelemetry = false` | Skip Cloudflare's native Worker export integration. Container OTLP can still run. |
+
+AppHost declarations beginning with `OTEL_EXPORTER_OTLP_`, plus `OTEL_SDK_DISABLED` or `OTEL_CONFIG_FILE`, suppress automatic exporter configuration by default. This keeps the Dashboard credential away from other collectors. If application code selects its own endpoint, turn off automatic configuration. Explicit service names and resource attributes remain [Worker bindings](../../guides/containers/#environment--configuration) that you must configure.
+
+## Worker logs and traces
+
+[Cloudflare's native export](https://developers.cloudflare.com/workers/observability/opentelemetry-export/) sends Worker **logs and traces** over OTLP/HTTP JSON. Application metrics require separate instrumentation. Enable the [observability permissions](../../getting-started/api-tokens/#dashboard-permissions) and make sure the ingestion hostname is reachable for Cloudflare's destination validation.
+
+The integration creates account-level log and trace destinations and attaches them to eligible Workers after Wrangler deployment. It preserves additional destinations, sampling, persistence and explicit opt-outs in the Wrangler configuration. Dashboard infrastructure is excluded to avoid feeding its own activity back into itself. Set the top-level `name` in each Worker’s Wrangler configuration so deployment can identify its script. Check the per-signal settings if an individual Worker is silent.
+
+## Other OTLP exporters
+
+Set a dedicated `CLOUDFLARE_DASHBOARD_OTLP_KEY` in the deployment secret store if you need to configure external producers. Supply the matching value through the producer's secret store. Use the ingestion URL in the deployment output as the base endpoint and send an `Authorization: Bearer <key>` header. Standard OTLP/HTTP clients append the signal path to the base URL.
+
+| Signal | HTTP POST path |
+| --- | --- |
+| Logs | `/v1/logs` |
+| Traces | `/v1/traces` |
+| Metrics | `/v1/metrics` |
+
+Set the content type to `application/x-protobuf` or `application/json`. Use gzip or no compression. Do not point a gRPC exporter at the public endpoint. Keep credentials out of URLs and never expose the key in Pages or other browser code. Use `service.name` values matching the application resource names. Native Worker exports use the deployed script name.
+
+## Credentials and rotation
+
+If you omit the OTLP key, deployment derives one from the deployment credential and the generated Worker name. Changing either changes the derived key. For independent rotation and external producers, use explicit, cryptographically random keys of 32–256 characters drawn from letters, digits, period, underscore, tilde and hyphen.
+
+1. Set `CLOUDFLARE_DASHBOARD_OTLP_PREVIOUS_KEY` to your existing explicit key and `CLOUDFLARE_DASHBOARD_OTLP_KEY` to a new value.
+2. Redeploy. Move external producers to the new key and verify fresh records for each signal.
+3. Remove the previous key from the deployment configuration and redeploy to revoke it.
+
+Use distinct, single-line values for the deployment token, read token, restart key, ingestion keys and forwarding credential. The Dashboard's internal OTLP key is separate from the exporter credential.
+
+## Forwarding and retention
+
+To send a second copy to another OTLP/HTTP backend, set `ForwardUrl` to the HTTPS collector base URL. The integration appends each signal path. Set `CLOUDFLARE_DASHBOARD_FORWARD_AUTHORIZATION` to the collector's complete authorization header value if required. Do not use credentials in the URL, query parameters, fragments or either Dashboard hostname.
+
+Forwarding is best effort after successful Dashboard ingestion. A forwarding failure can leave a record visible only in the Dashboard. For durable delivery requirements, use a collector with its own queue and retention policy. Review which data can leave the Cloudflare account before enabling forwarding.
+
+### Default limits
+
+| Setting | Default |
+| --- | ---: |
+| `MaxRequestBytes` | 4,194,304 |
+| `MaxLogCount` | 10,000 |
+| `MaxTraceCount` | 10,000 |
+| `MaxMetricsCount` | 1,000 |
+| `MaxConsoleLogCount` | 10,000 |
+| `MaxAttributeLength` | 4,096 |
+| `MaxAttributeCount` | 128 |
+
+Set these options in the [Dashboard configuration](../deployment/#ci-deployments). `MaxRequestBytes` accepts 1–8,388,608 bytes. The other limits accept 1–1,000,000. Larger limits increase memory pressure. Keep exporter batches below the request limit and avoid high-cardinality dimensions. Records live in memory and can disappear on sleep, restart or rollout. See [operations and troubleshooting](../operations/) for cold starts, rejected exports and costs.

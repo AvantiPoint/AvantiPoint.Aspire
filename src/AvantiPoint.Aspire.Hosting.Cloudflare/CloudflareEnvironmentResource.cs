@@ -12,10 +12,7 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare;
 [AspireExport]
 public sealed class CloudflareEnvironmentResource : Resource, IComputeEnvironmentResource
 {
-    private readonly HashSet<string> _requiredScopes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        CloudflareScopes.UserDetailsRead,
-    };
+    private readonly HashSet<string> _requiredScopes = new(StringComparer.OrdinalIgnoreCase);
 
     public CloudflareEnvironmentResource(string name, ParameterResource apiToken, ParameterResource accountId)
         : base(name)
@@ -29,6 +26,9 @@ public sealed class CloudflareEnvironmentResource : Resource, IComputeEnvironmen
 
     /// <summary>The Cloudflare account id that owns the provisioned resources.</summary>
     public ParameterResource AccountId { get; }
+
+    internal CloudflareDashboardOptions DashboardOptions { get; } = new();
+    internal Dashboard.DashboardDeployment? Dashboard { get; set; }
 
     /// <summary>The permission scopes required by the resources targeting this environment.</summary>
     public IReadOnlyCollection<string> RequiredScopes => _requiredScopes;

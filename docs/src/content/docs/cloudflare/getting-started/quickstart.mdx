@@ -22,6 +22,8 @@ export R2_SECRET_ACCESS_KEY="<r2 secret access key>"
 
 In development, prefer [user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) on the AppHost over exporting secrets in your shell.
 
+Both examples include the [Aspire Dashboard](../../dashboard/deployment/) by default. Prepare a separate `CLOUDFLARE_DASHBOARD_READ_TOKEN` for live status and grant [Dashboard permissions](../api-tokens/#dashboard-permissions) to the deployment token. The default interactive policy limits access to the deploying user. For CI, [select an explicit audience](../../dashboard/deployment/#ci-deployments) or [disable Dashboard deployment](../../dashboard/deployment/#disable-deployment).
+
 ## 2. Install packages and wire up the AppHost
 
 Use Aspire CLI 17.0.2 and a .NET 10 SDK. Install matching available AvantiPoint 17.0 packages from your package feed. Replace the package-version placeholder with that available version.

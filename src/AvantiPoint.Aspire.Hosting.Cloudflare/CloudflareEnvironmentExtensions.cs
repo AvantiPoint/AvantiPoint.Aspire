@@ -88,6 +88,9 @@ public static class CloudflareEnvironmentExtensions
         {
             client.BaseAddress = CloudflareApiClient.BaseAddress;
         });
+        builder.Services.AddHttpClient("CloudflareDashboard", client => client.BaseAddress = CloudflareApiClient.BaseAddress)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
 
         builder.Services.TryAddSingleton<CloudflareTokenValidator>();
         builder.Services.TryAddSingleton<Cli.IWranglerCli, Cli.WranglerCli>();

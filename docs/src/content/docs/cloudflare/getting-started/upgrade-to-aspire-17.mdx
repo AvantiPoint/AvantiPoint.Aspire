@@ -46,6 +46,14 @@ await builder.addDotnetProject('api', '../Api/Api.csproj')
 
 If a launch profile already defines the HTTP endpoint, use that endpoint or disable profile inference before adding one explicitly. The [Pages example](../../guides/pages/#talking-to-your-api) shows the second approach.
 
+## Review the new Dashboard deployment
+
+Existing `AddCloudflareEnvironment()` calls now include a [Cloudflare-hosted Aspire Dashboard](../../dashboard/deployment/) by default. This adds billable infrastructure, a Zero Trust dependency and [permissions](../api-tokens/#dashboard-permissions). The local Dashboard is unchanged.
+
+- To keep the original deployment footprint, [disable the hosted Dashboard](../../dashboard/deployment/#disable-deployment) before the first publish or deploy.
+- To adopt it, choose stable application and environment names, configure the read-only token and review which telemetry leaves each service. CI needs an explicit [access policy](../../dashboard/deployment/#ci-deployments).
+- If you already deployed a Dashboard, disabling it skips management. Review [cleanup and migration](../../dashboard/operations/) before renaming or removing an environment.
+
 ## Prepare Cloudflare Containers
 
 Earlier versions could write resolved values into the generated Worker script. The new Worker looks up each required setting by name when starting the container. A missing or non-string setting prevents startup.

@@ -93,6 +93,7 @@ public static class HyperdriveExtensions
         ArgumentNullException.ThrowIfNull(worker);
         ArgumentNullException.ThrowIfNull(hyperdrive);
         hyperdrive.Resource.Bindings.Add((worker.Resource.Name, bindingName));
+        worker.WithReferenceRelationship(hyperdrive);
         return worker;
     }
 

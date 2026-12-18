@@ -27,6 +27,10 @@ For a **local R2-only dev loop** you don't need wrangler, a Cloudflare token, or
 :::
 
 
+## Dashboard deployment
+
+The [Aspire Dashboard](../../dashboard/deployment/) deploys by default. Use a Cloudflare account with Containers available on the Workers Paid plan, an existing Zero Trust organization, Docker capable of building Linux AMD64 images and a recent Wrangler 4 release with Container image management and `deploy --secrets-file`. Prepare the [deployment and read-only tokens](../api-tokens/#dashboard-permissions) separately.
+
 ## Install the packages
 
 For existing projects, follow [Upgrade to Aspire 17](../upgrade-to-aspire-17/). For new projects, follow the [quickstart](../quickstart/) package setup for your AppHost language. C# uses project package references. TypeScript lists packages in `aspire.config.json` and runs `aspire restore`. Client packages belong in the consuming .NET service in either case.

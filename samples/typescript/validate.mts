@@ -5,6 +5,25 @@ import { createBuilder, VectorizeMetric } from './.aspire/modules/aspire.mjs';
 const builder = await createBuilder();
 const token = await builder.addDeploymentParameter('test-token', { secret: true });
 const environment = await builder.addCloudflareEnvironment({ name: 'test-cloudflare', apiToken: token });
+let dashboardConfigured = false;
+await environment.withDashboard({ enabled: false });
+await environment.withDashboardVersion('17.0.2');
+await environment.withDashboardDomain('dashboard.example.com', { ingestionDomain: 'otlp.example.com' });
+await environment.configureDashboard(async options => {
+    assert.equal(await options.enabled.get(), true);
+    assert.equal(await options.version.get(), '17.0.2');
+    assert.equal(await options.domain.get(), 'dashboard.example.com');
+    assert.equal(await options.ingestionDomain.get(), 'otlp.example.com');
+    assert.equal(await options.automaticTelemetry.get(), true);
+    assert.equal(await options.allowRestart.get(), false);
+    await options.applicationName.set('cloudflare-interop');
+    await options.pollSeconds.set(45);
+    assert.equal(await options.applicationName.get(), 'cloudflare-interop');
+    assert.equal(await options.pollSeconds.get(), 45);
+    dashboardConfigured = true;
+});
+assert.ok(dashboardConfigured, 'Dashboard options must round-trip before configureDashboard returns');
+
 const database = await environment.addD1DatabaseInEnvironment('database', { databaseName: 'app-data' })
     .runAsEmulator().withLocationHint('weur').withAccessToken(token);
 assert.equal(await database.getResourceName(), 'database');

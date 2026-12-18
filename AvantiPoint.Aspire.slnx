@@ -8,6 +8,7 @@
     <File Path="README.md" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/AvantiPoint.Aspire.Cloudflare.ResourceService/AvantiPoint.Aspire.Cloudflare.ResourceService.csproj" />
     <Project Path="src/AvantiPoint.Aspire.Hosting.Cloudflare/AvantiPoint.Aspire.Hosting.Cloudflare.csproj" />
     <Project Path="src/AvantiPoint.Aspire.Hosting.Cloudflare.R2/AvantiPoint.Aspire.Hosting.Cloudflare.R2.csproj" />
     <Project Path="src/AvantiPoint.Aspire.Hosting.Cloudflare.Pages/AvantiPoint.Aspire.Hosting.Cloudflare.Pages.csproj" />
@@ -26,6 +27,7 @@
     <Project Path="src/AvantiPoint.Aspire.Hosting.Extensions/AvantiPoint.Aspire.Hosting.Extensions.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AvantiPoint.Aspire.Cloudflare.ResourceService.Tests/AvantiPoint.Aspire.Cloudflare.ResourceService.Tests.csproj" />
     <Project Path="tests/AvantiPoint.Aspire.Hosting.Cloudflare.Tests/AvantiPoint.Aspire.Hosting.Cloudflare.Tests.csproj" />
     <Project Path="tests/AvantiPoint.Aspire.Hosting.Cloudflare.R2.Tests/AvantiPoint.Aspire.Hosting.Cloudflare.R2.Tests.csproj" />
     <Project Path="tests/AvantiPoint.Aspire.Hosting.Cloudflare.Pages.Tests/AvantiPoint.Aspire.Hosting.Cloudflare.Pages.Tests.csproj" />

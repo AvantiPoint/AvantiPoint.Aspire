@@ -55,6 +55,8 @@ Literal overloads — `WithCustomDomain("api.example.com", "<zone-id>")` — als
 
 `WithCustomDomain` is repeatable — call it multiple times to attach multiple hostnames.
 
+For the hosted Aspire Dashboard, use [`WithDashboardDomain`](../../dashboard/deployment/#custom-hostnames) to keep authenticated browser access separate from OTLP ingestion.
+
 ## What happens at deploy
 
 | Resource | Behavior |

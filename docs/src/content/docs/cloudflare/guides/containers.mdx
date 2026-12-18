@@ -82,6 +82,10 @@ await api.publishAsCloudflareContainer({
 - **wrangler** installed — see [How wrangler authenticates](../../getting-started/wrangler/).
 - API token with *Workers Scripts: Edit* — see [API Tokens](../../getting-started/api-tokens/).
 
+## Dashboard integration
+
+The [hosted Aspire Dashboard](../../dashboard/deployment/) can configure [OTLP for your API](../../dashboard/telemetry/) automatically. Enable instrumentation in your service. The generated Worker manages the `ASPIRE_CF_OTLP_TOKEN` secret for automatic ingestion and `ASPIRE_CF_RESTART_KEY` for [optional restart](../../dashboard/resources/#optional-container-restart). Reserve these names for the integration.
+
 ## Environment & configuration
 
 The publisher discovers runtime binding names from `WithReference` and `WithEnvironment` without embedding their values in generated Worker code. Configure each name on the target Worker as a Cloudflare secret or non-secret string binding, as appropriate. Local-only variables (OpenTelemetry endpoints, service-discovery URLs, and the local listen URL) are filtered out. The generated Linux runtime image currently supports ASP.NET Core applications targeting `net10.0`.

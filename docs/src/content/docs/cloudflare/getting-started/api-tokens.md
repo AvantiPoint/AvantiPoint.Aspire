@@ -13,7 +13,7 @@ This API token is **not** the same as the R2 S3 credentials your app uses at run
 
 ## Create a token
 
-1. The current integration verifies tokens through `/user/tokens/verify`. Create a user API token at **[My Profile → API Tokens](https://dash.cloudflare.com/profile/api-tokens)**. Account-owned token verification uses a different endpoint and is not currently supported by this preflight.
+1. For an interactive deployment with the default Dashboard policy, create a user API token at **[My Profile → API Tokens](https://dash.cloudflare.com/profile/api-tokens)**. For CI, use an [account-owned token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) where supported by your services. Configure an explicit [Dashboard audience](../../dashboard/deployment/#ci-deployments).
 2. Select **Create Token → Create Custom Token**.
 3. Add the **permissions** for the services you'll deploy (see the table below).
 4. Set **Account Resources** to your account, and **Zone Resources** to the specific zone(s) only if you use custom domains.
@@ -27,9 +27,9 @@ The AppHost aggregates the permissions its resources need. Preflight verificatio
 
 | If you deploy… | Permission group | Level | Category |
 | --- | --- | --- | --- |
-| **Anything** (always) | User Details | Read | User |
+| **Interactive Dashboard with `DeployerOnly`** | User Details | Read | User |
 | **R2 buckets** (`…Hosting.Cloudflare.R2`) | Workers R2 Storage | Edit | Account |
-| **Containers / .NET APIs** (`…Hosting.Cloudflare`) | Workers Scripts | Edit | Account |
+| **Containers / .NET APIs** (`…Hosting.Cloudflare`) | Workers Scripts and Containers | Edit | Account |
 | **D1 databases** | D1 | Edit | Account |
 | **Workers AI** | Workers AI | Read | Account |
 | **AI Gateway** | AI Gateway | Edit | Account |
@@ -48,16 +48,51 @@ Cloudflare groups permissions into **Account**, **Zone**, and **User** categorie
 :::
 
 
-## Minimal tokens by scenario
+## Dashboard permissions
 
-- **R2 only:** *User Details: Read* + *Workers R2 Storage: Edit*.
-- **API container + R2:** add *Workers Scripts: Edit*.
+The [hosted Dashboard](../../dashboard/deployment/) is enabled by default. Add the permissions below to `CLOUDFLARE_API_TOKEN` for the features in use. Scope them to the deployment account and any relevant zones. Cloudflare also calls Edit permissions *Write*.
+
+| Feature | Deployment token permissions |
+| --- | --- |
+| Dashboard Worker, Durable Object, container and ingestion Worker | Workers Scripts Write and Containers Write |
+| Cloudflare Access application and policies | Access: Apps and Policies Write and Access: Organizations, Identity Providers, and Groups Read |
+| Creating a missing Cloudflare identity provider | Access: Organizations, Identity Providers, and Groups Write. Have the administrator configure it beforehand to avoid granting this permission. |
+| Default `DeployerOnly` policy | User Details Read on the deploying user's token, for identity discovery |
+| Custom Dashboard or ingestion hostname | Zone Read and Workers Routes Write on the relevant zones |
+| Native Worker log and trace exports | Workers Observability Write and Workers Scripts Write |
+| Container OTLP configuration or signed restarts | Workers Scripts Write for Worker secrets. Restart uses a separate signing key at runtime. |
+
+### Live resource token
+
+Set `CLOUDFLARE_DASHBOARD_READ_TOKEN` to a **separate, read-only** token for the deployed Resource Service. It is required with the default `LiveResources = true`. Grant only the rows for resources in the AppHost. Disable live access for a static inventory without this token. The Dashboard does not need a Cloudflare write token to run.
+
+| Data | Read permission |
+| --- | --- |
+| Worker deployments, domains and logs | Workers Metadata Read-Only. For observability queries, use Workers Observability Read where required. |
+| Container applications and instance counts | Containers Read |
+| Pages deployments | Pages Metadata Read |
+| R2 buckets | Workers R2 Storage Read |
+| D1 databases | D1 Metadata Read |
+| KV namespaces | Workers KV Storage Metadata Read |
+| Queues | Queues Metadata Read |
+| Vectorize indexes | Vectorize Read |
+| Hyperdrive configurations | Hyperdrive Read |
+| AI Gateway | AI Gateway Metadata Read |
+
+Some read scopes can grant more access than the metadata the Resource Service requests. Limit the account and resources wherever Cloudflare supports it. Review [what users can see and do](../../dashboard/resources/) before granting access.
+
+## Application permissions by scenario
+
+These are the application permissions alone. Include the Dashboard permissions above unless you [disable Dashboard deployment](../../dashboard/deployment/#disable-deployment).
+
+- **R2 only** requires *Workers R2 Storage: Edit*.
+- **API container and R2** also require *Workers Scripts: Edit* and *Containers: Edit*.
 - **Full stack (API + Pages + R2):** add *Cloudflare Pages: Edit*.
 - **+ custom domains:** add *DNS: Edit* and *Zone: Read*, scoped to the relevant zone(s).
 
 ## How validation works
 
-On `aspire deploy`, the first pipeline step calls Cloudflare's [token verify](https://developers.cloudflare.com/fundamentals/api/how-to/test-token/) endpoint. If the token is missing, inactive, or rejected, the deploy stops immediately with a message listing the scopes the operation expected — so you can fix the token before anything is provisioned.
+The integration checks [token status](https://developers.cloudflare.com/fundamentals/api/how-to/test-token/) before provisioning. Both account-owned and user tokens use `CLOUDFLARE_API_TOKEN` with `CLOUDFLARE_ACCOUNT_ID`. Token verification itself does not require User Details Read. The interactive Dashboard policy needs that permission to identify the person deploying.
 
 A successful preflight does **not** establish that the token has these scopes or access to the intended account and zones. An active but under-scoped token can fail later, after earlier resources have been provisioned.
 

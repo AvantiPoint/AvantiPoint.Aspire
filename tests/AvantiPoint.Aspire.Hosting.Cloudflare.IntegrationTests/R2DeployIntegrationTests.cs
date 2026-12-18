@@ -24,7 +24,7 @@ public class R2DeployIntegrationTests
             $"Set {CloudflareAccount.TokenVar}/{CloudflareAccount.AccountVar} to run.");
 
         var client = CreateClient();
-        var result = await client.VerifyTokenAsync(CloudflareAccount.Token!, TestContext.Current.CancellationToken);
+        var result = await client.VerifyTokenForAccountAsync(CloudflareAccount.Token!, CloudflareAccount.AccountId!, TestContext.Current.CancellationToken);
 
         Assert.Equal("active", result.Status, ignoreCase: true);
     }

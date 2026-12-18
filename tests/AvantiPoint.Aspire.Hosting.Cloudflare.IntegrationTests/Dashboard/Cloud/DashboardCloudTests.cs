@@ -1,0 +1,138 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
+using Xunit;
+
+namespace AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.Dashboard.Cloud;
+
+public class DashboardCloudTests
+{
+    [Fact(Timeout = 3_600_000)]
+    public async Task Isolated_deploy_redeploy_upgrade_and_destroy()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("AVP_DASHBOARD_LIVE") == "isolated",
+            "Requires an explicitly authorized Cloudflare Dashboard test account.");
+        var account = Required("DASHBOARD_TEST_ACCOUNT_ID");
+        var token = Required("DASHBOARD_TEST_DEPLOY_TOKEN");
+        var read = Required("DASHBOARD_TEST_READ_TOKEN");
+        var email = Required("DASHBOARD_TEST_EMAIL");
+        if (!Regex.IsMatch(account, "^[a-f0-9]{32}$") || token == read || email.Contains(','))
+            throw new InvalidOperationException("Use a test account, separate scoped runtime and deployment credentials, and one test identity.");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(46));
+        var ct = deadline.Token;
+        using var app = new DashboardAppHost();
+        await app.PrepareAsync(ct);
+        var owner = "aspire-" + Hash($"{account}\n{app.Name}\nisolated");
+        var ingest = owner + "-otlp";
+        var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var variables = new Dictionary<string, string>
+        {
+            ["AVP_FIXTURE_NAME"] = app.Name, ["AVP_FIXTURE_EMAIL"] = email,
+            ["CLOUDFLARE_ACCOUNT_ID"] = account, ["CLOUDFLARE_API_TOKEN"] = token,
+            ["CLOUDFLARE_DASHBOARD_READ_TOKEN"] = read, ["CLOUDFLARE_DASHBOARD_OTLP_KEY"] = key
+        };
+
+        using var control = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            BaseAddress = new Uri($"https://api.cloudflare.com/client/v4/accounts/{account}/")
+        };
+        var api = new DashboardApiClient(control, token);
+        var subdomain = (await api.SendAsync(HttpMethod.Get, "workers/subdomain", null, ct)).GetProperty("subdomain").GetString();
+        if (subdomain is null || !Regex.IsMatch(subdomain, "^[a-z0-9-]+$"))
+            throw new InvalidOperationException("The dedicated test account must have a workers.dev subdomain.");
+        var browser = $"{owner}.{subdomain}.workers.dev";
+        var ingestion = $"https://{ingest}.{subdomain}.workers.dev";
+        var probe = $"https://{app.Name}.{subdomain}.workers.dev";
+        var destinations = "avp-" + Hash($"{account}/{owner}") + "-";
+
+        // Reject any collision *before* entering the cleanup scope. Never destroy an existing deployment.
+        await VerifyStateAsync(false, ct);
+        await app.VerifyRegistryEmptyAsync(owner, account, token, ct);
+        Console.WriteLine($"Isolated Dashboard deployment {owner}, application {app.Name}.");
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        {
+            Timeout = TimeSpan.FromSeconds(60)
+        };
+        try
+        {
+            string? accessId = null;
+            foreach (var version in new[] { "17.0.0", "17.0.0", "17.0.1" })
+            {
+                variables["AVP_FIXTURE_VERSION"] = version;
+                var output = await app.AspireAsync("deploy", variables, ct);
+                if (new[] { token, read, key }.Any(value => output.Contains(value, StringComparison.Ordinal)))
+                    throw new InvalidOperationException("Deployment diagnostics exposed a test credential.");
+                if (!output.Contains($"https://{browser}", StringComparison.Ordinal) || !output.Contains(ingestion, StringComparison.Ordinal))
+                    throw new InvalidOperationException("The Aspire deployment did not return the isolated Dashboard and OTLP URLs.");
+                await app.VerifyArtifactsAsync(owner, version, [token, read, key], ct);
+                var deployedId = await VerifyStateAsync(true, ct);
+                accessId ??= deployedId;
+                Assert.Equal(accessId, deployedId);
+                await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name, key, ct);
+                Console.WriteLine($"Verified {version} deployment, access enforcement and authenticated OTLP ingestion.");
+            }
+        }
+        finally
+        {
+            // A timeout in deploy must still leave time for isolated cleanup.
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            await app.AspireAsync("destroy", variables, cleanup.Token);
+            await VerifyStateAsync(false, cleanup.Token);
+            await app.VerifyRegistryEmptyAsync(owner, account, token, cleanup.Token);
+            Console.WriteLine($"Verified removal of {owner}, its ingestion Worker, Container, Access application, OTLP destinations and {app.Name}.");
+        }
+
+        async Task<string?> VerifyStateAsync(bool deployed, CancellationToken cancellation)
+        {
+            for (var retry = 0; ; retry++)
+            {
+                var expected = deployed ? 1 : 0;
+                var matches = true;
+                foreach (var name in new[] { app.Name, owner, ingest })
+                {
+                    var worker = await api.SendAsync(HttpMethod.Get, $"workers/scripts/{name}/settings", null, cancellation, allowNotFound: true);
+                    matches &= (worker.ValueKind == JsonValueKind.Object) == deployed;
+                }
+                var containers = await api.SendAsync(HttpMethod.Get, $"containers/applications?name={owner}", null, cancellation);
+                matches &= containers.EnumerateArray().Count(item => item.GetProperty("name").GetString() == owner) == expected;
+
+                var applications = await FindOwnedAsync("access/apps?per_page=20", 20,
+                    item => item.TryGetProperty("domain", out var domain) && domain.GetString() == browser, cancellation);
+                matches &= applications.Count == expected;
+                var exports = await FindOwnedAsync("workers/observability/destinations?perPage=50&orderBy=created&order=asc", 50,
+                    item => item.GetProperty("name").GetString()?.StartsWith(destinations, StringComparison.Ordinal) == true, cancellation);
+                foreach (var signal in new[] { "logs", "traces" })
+                    matches &= exports.Count(item => item.GetProperty("name").GetString() == destinations + signal) == expected;
+
+                if (matches) return applications.SingleOrDefault().ValueKind == JsonValueKind.Undefined
+                    ? null : applications.Single().GetProperty("id").GetString();
+                if (retry >= 10)
+                    throw new InvalidOperationException($"Unexpected Cloudflare ownership, resource count or state for {owner} (deployed={deployed}).");
+                await Task.Delay(TimeSpan.FromSeconds(3), cancellation);
+            }
+        }
+
+        async Task<List<JsonElement>> FindOwnedAsync(string endpoint, int pageSize, Func<JsonElement, bool> owned, CancellationToken cancellation)
+        {
+            var ownedItems = new List<JsonElement>();
+            for (var page = 1; page <= 100; page++)
+            {
+                var items = await api.SendAsync(HttpMethod.Get, $"{endpoint}&page={page}", null, cancellation);
+                ownedItems.AddRange(items.EnumerateArray().Where(owned));
+                if (items.GetArrayLength() < pageSize) return ownedItems;
+            }
+            throw new InvalidOperationException("Refusing to operate without a complete inventory of the isolated account.");
+        }
+    }
+
+    private static string Hash(string input) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)))[..24];
+
+    private static string Required(string name) => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))
+        ? Environment.GetEnvironmentVariable(name)!
+        : throw new InvalidOperationException($"Set {name} in the isolated test environment.");
+}

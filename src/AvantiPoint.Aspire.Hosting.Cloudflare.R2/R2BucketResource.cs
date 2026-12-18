@@ -1,6 +1,7 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.R2;
 
@@ -10,8 +11,10 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.R2;
 /// during <c>aspire run</c> when <see cref="R2HostingExtensions.RunAsEmulator"/> is used.
 /// </summary>
 [AspireExport]
-public sealed class R2BucketResource : Resource, IResourceWithConnectionString, IResourceWithWaitSupport, ICloudflareResource
+public sealed class R2BucketResource : Resource, IResourceWithConnectionString, IResourceWithWaitSupport, ICloudflareResource, IDashboardMetadata
 {
+    (string Type, string? Id) IDashboardMetadata.Identity => ("R2", BucketName);
+
     internal R2BucketResource(string name, CloudflareEnvironmentResource environment, string bucketName)
         : base(name)
     {

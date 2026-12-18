@@ -1,8 +1,15 @@
 using Amazon.S3;
 using AvantiPoint.Aspire.Cloudflare.D1;
 using AvantiPoint.Aspire.Cloudflare.R2;
+using CloudflarePlayground;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults();
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics.AddAspNetCoreInstrumentation())
+    .WithTracing(tracing => tracing.AddAspNetCoreInstrumentation());
 
 // The AppHost supplies local emulator connections. On Cloudflare, set the Worker secrets
 // ConnectionStrings__uploads and ConnectionStrings__catalog to the production connection strings.
@@ -28,6 +35,7 @@ app.MapGet("/data", async (IR2Client r2, CancellationToken ct) =>
     try
     {
         var response = await r2.GetObjectAsync("data.json", ct);
+        app.Logger.LogInformation("Loaded the playground data from R2.");
         return Results.Stream(response.ResponseStream, "application/json");
     }
     catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -62,6 +70,7 @@ app.MapPost("/visits", async (ID1Client d1, CancellationToken ct) =>
     await d1.ExecuteAsync("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, at TEXT)", parameters: null, ct);
     await d1.ExecuteAsync("INSERT INTO visits (at) VALUES (?)", [DateTimeOffset.UtcNow.ToString("o")], ct);
     var count = await d1.QueryFirstOrDefaultAsync<long>("SELECT COUNT(*) FROM visits", parameters: null, ct);
+    app.Logger.LogInformation("Recorded a playground visit in D1.");
     return Results.Ok(new { visits = count });
 });
 

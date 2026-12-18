@@ -9,7 +9,12 @@ var builder = DistributedApplication.CreateBuilder(args);
 // The Cloudflare deployment environment. Set CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID
 // (env vars or user-secrets) for `aspire deploy`. Local `aspire run` needs no credentials.
 // Resources below resolve this environment automatically.
-builder.AddCloudflareEnvironment();
+builder.AddCloudflareEnvironment()
+    .WithDashboard(options =>
+    {
+        options.ApplicationName = "cloudflare-playground";
+        options.EnvironmentName = "demo";
+    });
 
 // Pages needs a public API URL at build time. Local development uses the allocated HTTP endpoint.
 var apiHost = builder.AddDeploymentParameter("api-hostname");

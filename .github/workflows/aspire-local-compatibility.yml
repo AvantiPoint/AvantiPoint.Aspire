@@ -45,7 +45,12 @@ jobs:
           docker info --format '{{.ServerVersion}}'
           npm ci --prefix samples/playground/CloudflarePlayground.Web
           npm install --global wrangler
-          dotnet test --solution AvantiPoint.Aspire.slnx -c Release
+          dotnet build AvantiPoint.Aspire.slnx -c Release
+          export AVP_DASHBOARD_TEST_PACKAGE="$(realpath Artifacts/AvantiPoint.Aspire.Hosting.Cloudflare.[0-9]*.nupkg)"
+          test -f "$AVP_DASHBOARD_TEST_PACKAGE"
+          export CLOUDFLARE_DASHBOARD_DOCKER_TEST=1
+          export CLOUDFLARE_DASHBOARD_BROWSER="$(command -v google-chrome)"
+          dotnet test --solution AvantiPoint.Aspire.slnx -c Release --no-build
       - name: Restore generated TypeScript SDK
         if: matrix.apphost == 'TypeScript'
         working-directory: samples/typescript

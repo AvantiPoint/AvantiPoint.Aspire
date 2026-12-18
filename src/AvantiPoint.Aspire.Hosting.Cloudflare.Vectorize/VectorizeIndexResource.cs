@@ -1,6 +1,7 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Vectorize;
 
@@ -10,8 +11,10 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Vectorize;
 /// during <c>aspire run</c> when <see cref="VectorizeHostingExtensions.RunAsEmulator"/> is used.
 /// </summary>
 [AspireExport]
-public sealed class VectorizeIndexResource : Resource, IResourceWithConnectionString, ICloudflareResource
+public sealed class VectorizeIndexResource : Resource, IResourceWithConnectionString, ICloudflareResource, IDashboardMetadata
 {
+    (string Type, string? Id) IDashboardMetadata.Identity => ("Vectorize", IndexName);
+
     internal VectorizeIndexResource(
         string name,
         CloudflareEnvironmentResource environment,

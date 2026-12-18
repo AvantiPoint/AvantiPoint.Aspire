@@ -5,6 +5,12 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <Import Project="../ServiceDefaults.props" />
+
+  <ItemGroup>
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../../src/AvantiPoint.Aspire.Cloudflare.R2/AvantiPoint.Aspire.Cloudflare.R2.csproj" />
     <ProjectReference Include="../../../src/AvantiPoint.Aspire.Cloudflare.D1/AvantiPoint.Aspire.Cloudflare.D1.csproj" />

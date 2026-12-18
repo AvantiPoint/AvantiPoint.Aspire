@@ -41,6 +41,15 @@ export default defineConfig({
               ],
             },
             {
+              label: 'Aspire Dashboard',
+              items: [
+                'cloudflare/dashboard/deployment',
+                'cloudflare/dashboard/resources',
+                'cloudflare/dashboard/telemetry',
+                'cloudflare/dashboard/operations',
+              ],
+            },
+            {
               label: 'Services',
               items: [
                 'cloudflare/guides/r2',

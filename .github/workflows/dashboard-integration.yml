@@ -1,0 +1,68 @@
+name: Dashboard integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_isolated_account:
+        description: "Use a dedicated test account and billable Containers, deploy three times and destroy"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-integration
+  cancel-in-progress: false
+
+jobs:
+  dashboard:
+    if: inputs.confirm_isolated_account
+    runs-on: ubuntu-latest
+    environment: dashboard-integration
+    timeout-minutes: 80
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      WRANGLER_SEND_METRICS: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+      - name: Prepare the CLI and the package under test
+        run: |
+          docker info --format '{{.ServerVersion}}'
+          npm install --global wrangler
+          dotnet tool install Aspire.Cli --version 17.0.2 --tool-path "$RUNNER_TEMP/aspire"
+          echo "$RUNNER_TEMP/aspire" >> "$GITHUB_PATH"
+          dotnet build AvantiPoint.Aspire.slnx -c Release
+          package=( "$GITHUB_WORKSPACE"/Artifacts/AvantiPoint.Aspire.Hosting.Cloudflare.[0-9]*.nupkg )
+          test "${#package[@]}" = 1 && test -f "${package[0]}"
+          echo "AVP_DASHBOARD_TEST_PACKAGE=${package[0]}" >> "$GITHUB_ENV"
+      - name: Verify the package in a standalone AppHost
+        run: |
+          dotnet test --project tests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.csproj -c Release --no-build \
+            --filter-class AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.Dashboard.Cloud.DashboardPackageTests
+      - name: Deploy, redeploy, upgrade and verify cleanup
+        env:
+          AVP_DASHBOARD_LIVE: isolated
+          DASHBOARD_TEST_ACCOUNT_ID: ${{ secrets.DASHBOARD_TEST_ACCOUNT_ID }}
+          DASHBOARD_TEST_DEPLOY_TOKEN: ${{ secrets.DASHBOARD_TEST_DEPLOY_TOKEN }}
+          DASHBOARD_TEST_READ_TOKEN: ${{ secrets.DASHBOARD_TEST_READ_TOKEN }}
+          DASHBOARD_TEST_EMAIL: ${{ secrets.DASHBOARD_TEST_EMAIL }}
+        run: |
+          for setting in DASHBOARD_TEST_ACCOUNT_ID DASHBOARD_TEST_DEPLOY_TOKEN DASHBOARD_TEST_READ_TOKEN DASHBOARD_TEST_EMAIL; do
+            if [[ -z "${!setting}" ]]; then
+              echo "::error::Set $setting in the dedicated dashboard-integration environment"
+              exit 1
+            fi
+          done
+          dotnet test --project tests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.csproj -c Release --no-build \
+            --filter-class AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.Dashboard.Cloud.DashboardCloudTests

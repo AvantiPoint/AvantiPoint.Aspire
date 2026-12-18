@@ -16,4 +16,9 @@ internal sealed class CloudflareContainerAnnotation(CloudflareEnvironmentResourc
 
     /// <summary>Directory the generated artifacts (Dockerfile, worker.js, wrangler.jsonc) are written to.</summary>
     public string? WorkingDirectory { get; set; }
+
+    // Only names and deployment decisions survive publish. Tokens are read at deploy time.
+    internal IReadOnlyList<string>? PublishedBindingNames { get; set; }
+    internal bool UsesDashboardTelemetry { get; set; }
+    internal bool AllowsDashboardRestart { get; set; }
 }
