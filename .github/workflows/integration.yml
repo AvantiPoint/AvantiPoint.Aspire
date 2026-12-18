@@ -73,10 +73,68 @@ jobs:
 
   dashboard:
     if: github.event_name == 'workflow_dispatch' && inputs.dashboard && !inputs.dashboard_preflight
-    uses: ./.github/workflows/dashboard-integration.yml
-    with:
-      confirm_deployment: true
-      inspect: ${{ inputs.inspect }}
+    runs-on: ubuntu-latest
+    environment: integration
+    concurrency:
+      group: dashboard-integration
+      cancel-in-progress: false
+    timeout-minutes: 80
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      WRANGLER_SEND_METRICS: false
+    steps:
+      - name: Check integration settings before building
+        env:
+          READY: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' && (secrets.DASHBOARD_TEST_DEPLOY_TOKEN != '' || secrets.CLOUDFLARE_API_TOKEN != '') && secrets.DASHBOARD_TEST_READ_TOKEN != '' && secrets.DASHBOARD_TEST_EMAIL != '' }}
+        run: |
+          test "$READY" = true || {
+            echo "::error::Missing integration settings. Check the Dashboard testing guide."
+            exit 1
+          }
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+      - name: Prepare the CLI and the package under test
+        run: |
+          docker info --format '{{.ServerVersion}}'
+          npm install --global wrangler
+          dotnet tool install Aspire.Cli --version 17.0.2 --tool-path "$RUNNER_TEMP/aspire"
+          echo "$RUNNER_TEMP/aspire" >> "$GITHUB_PATH"
+          dotnet build AvantiPoint.Aspire.slnx -c Release
+          package=( "$GITHUB_WORKSPACE"/Artifacts/AvantiPoint.Aspire.Hosting.Cloudflare.[0-9]*.nupkg )
+          test "${#package[@]}" = 1 && test -f "${package[0]}"
+          echo "AVP_DASHBOARD_TEST_PACKAGE=${package[0]}" >> "$GITHUB_ENV"
+      - name: Verify the package in a standalone AppHost
+        run: |
+          dotnet test --project tests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.csproj -c Release --no-build \
+            --filter-class AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.Dashboard.Cloud.DashboardPackageTests
+      - name: Deploy, redeploy, upgrade and verify cleanup
+        env:
+          AVP_DASHBOARD_LIVE: isolated
+          AVP_DASHBOARD_INSPECT: ${{ inputs.inspect }}
+          DASHBOARD_TEST_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DASHBOARD_TEST_DEPLOY_TOKEN: ${{ secrets.DASHBOARD_TEST_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          DASHBOARD_TEST_READ_TOKEN: ${{ secrets.DASHBOARD_TEST_READ_TOKEN }}
+          DASHBOARD_TEST_EMAIL: ${{ secrets.DASHBOARD_TEST_EMAIL }}
+        run: |
+          if [[ "$AVP_DASHBOARD_INSPECT" == true ]]; then
+            (
+              urlfile="$RUNNER_TEMP/dashboard-inspection-url"
+              until [[ -s "$urlfile" ]]; do sleep 5; done
+              echo "::notice::Open $(cat "$urlfile") for the next 15 minutes. Use the isolated Cloudflare test identity."
+            ) &
+            watcher=$!
+            trap 'kill "$watcher" 2>/dev/null || true' EXIT
+          fi
+          dotnet test --project tests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.csproj -c Release --no-build \
+            --filter-class AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.Dashboard.Cloud.DashboardCloudTests
 
   integration:
     if: ${{ !inputs.dashboard && !inputs.dashboard_preflight }}

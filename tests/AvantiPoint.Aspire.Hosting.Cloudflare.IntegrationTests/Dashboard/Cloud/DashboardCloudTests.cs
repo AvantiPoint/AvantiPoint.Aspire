@@ -72,13 +72,16 @@ public class DashboardCloudTests
             Timeout = TimeSpan.FromSeconds(60)
         };
         var attemptedDeployment = false;
+        var completed = false;
         try
         {
             await traffic.ProvisionAsync(account, token, ct);
             DashboardDeploymentSnapshot? previous = null;
             string? previousVersion = null;
+            var attempt = 0;
             foreach (var version in new[] { "17.0.0", "17.0.0", "17.0.1" })
             {
+                Console.WriteLine($"Deployment attempt {++attempt} of 3, Dashboard {version}.");
                 variables["AVP_FIXTURE_VERSION"] = version;
                 attemptedDeployment = true;
                 var output = await app.AspireAsync("deploy", variables, ct);
@@ -123,24 +126,26 @@ public class DashboardCloudTests
                     }
                 }
             }
+            completed = true;
         }
         finally
         {
-            // A timeout in deploy must still leave time for isolated cleanup.
-            using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            try
+            var failures = new List<string>();
+            if (attemptedDeployment)
+                await DashboardTestDiagnostics.TryCleanupAsync(failures, "destroy", 6, token => app.AspireAsync("destroy", variables, token));
+            await DashboardTestDiagnostics.TryCleanupAsync(failures, "collector", 1, token => traffic.RemoveAsync(api, token));
+            await DashboardTestDiagnostics.TryCleanupAsync(failures, "inventory", 1, token => VerifyStateAsync(false, token));
+            await DashboardTestDiagnostics.TryCleanupAsync(failures, "Dashboard images", 1, cancel => app.VerifyRegistryEmptyAsync(owner, account, token, cancel));
+            await DashboardTestDiagnostics.TryCleanupAsync(failures, "API images", 1, cancel => app.VerifyRegistryEmptyAsync(traffic.Container, account, token, cancel));
+            if (failures.Count == 0)
+                Console.WriteLine($"Verified removal of {owner}, its ingestion Worker, Container, Access application, OTLP destinations and {app.Name}.");
+            else
             {
-                if (attemptedDeployment)
-                    await app.AspireAsync("destroy", variables, cleanup.Token);
+                var summary = "Cleanup failures: " + string.Join("; ", failures);
+                // Preserve the primary exception and its original stack if deployment failed.
+                if (completed) throw new InvalidOperationException(summary);
+                Console.WriteLine(summary);
             }
-            finally
-            {
-                await traffic.RemoveAsync(api, cleanup.Token);
-            }
-            await VerifyStateAsync(false, cleanup.Token);
-            await app.VerifyRegistryEmptyAsync(owner, account, token, cleanup.Token);
-            await app.VerifyRegistryEmptyAsync(traffic.Container, account, token, cleanup.Token);
-            Console.WriteLine($"Verified removal of {owner}, its ingestion Worker, Container, Access application, OTLP destinations and {app.Name}.");
         }
 
         async Task<DashboardDeploymentSnapshot?> VerifyStateAsync(bool deployed, CancellationToken cancellation)

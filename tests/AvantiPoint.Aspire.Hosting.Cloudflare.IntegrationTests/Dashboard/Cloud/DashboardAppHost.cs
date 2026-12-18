@@ -90,7 +90,51 @@ internal sealed class DashboardAppHost : IDisposable
                 foreach (var client in new[] { "ICloudflareApiClient", "CloudflareDashboard", "DashboardRegistry" })
                     builder.Services.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => new OfflineResponses());
             }
+            else
+            {
+                foreach (var client in new[] { "ICloudflareApiClient", "CloudflareDashboard", "DashboardRegistry" })
+                    builder.Services.AddHttpClient(client).AddHttpMessageHandler(() => new RequestDiagnostics());
+            }
             builder.Build().Run();
+            """, ct);
+        await File.WriteAllTextAsync(Path.Combine(root.FullName, "RequestDiagnostics.cs"), """
+            internal sealed class RequestDiagnostics : DelegatingHandler
+            {
+                private static readonly object Gate = new();
+
+                protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+                {
+                    var response = await base.SendAsync(request, ct);
+                    if (Environment.GetEnvironmentVariable("AVP_FIXTURE_HTTP_EVENTS") is { Length: > 0 } file)
+                    {
+                        var path = request.RequestUri!.AbsolutePath;
+                        var category = path switch
+                        {
+                            _ when path.Contains("/identity_providers") => "providers",
+                            _ when path.Contains("/organizations") => "organization",
+                            _ when path.Contains("/access/") => "access",
+                            _ when path.Contains("/observability/destinations") => "exports",
+                            _ when path.Contains("/rollouts/") => "rollouts",
+                            _ when path.Contains("/containers/") => "containers",
+                            _ when path.Contains("/workers/") => "workers",
+                            _ when path.Contains("/tokens/verify") => "verify",
+                            _ when path.Contains("/manifests/") => "registry",
+                            _ => "other"
+                        };
+                        if (request.Method.Method is "GET" or "POST" or "PUT" or "PATCH" or "DELETE")
+                        {
+                            try
+                            {
+                                lock (Gate)
+                                    File.AppendAllText(file, $"{request.Method.Method} {category} {(int)response.StatusCode}\n");
+                            }
+                            catch (IOException) { }
+                            catch (UnauthorizedAccessException) { }
+                        }
+                    }
+                    return response;
+                }
+            }
             """, ct);
         // Only the outbound account and registry transports are replaced. The installed
         // Aspire CLI, AppHost, pipeline, image verification and publishers all run normally.
@@ -223,6 +267,9 @@ internal sealed class DashboardAppHost : IDisposable
         info.Environment["UseSharedCompilation"] = "false";
         if (variables is not null)
             foreach (var pair in variables) info.Environment[pair.Key] = pair.Value;
+        var events = Path.Combine(workspace.FullName, $"requests-{Guid.NewGuid():N}.txt");
+        if (executable == "aspire")
+            info.Environment["AVP_FIXTURE_HTTP_EVENTS"] = events;
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {executable}.");
         var stdout = process.StandardOutput.ReadToEndAsync(ct);
         var stderr = process.StandardError.ReadToEndAsync(ct);
@@ -235,12 +282,18 @@ internal sealed class DashboardAppHost : IDisposable
 
         var data = await stdout;
         var diagnostic = await stderr;
-        var output = executable == "wrangler" ? data : data + "\n" + diagnostic;
-        // CLI output may contain operator identity, tokens or API payloads. Never print it in a live test.
         if (process.ExitCode != 0)
-            throw new InvalidOperationException($"{executable} {args[0]} failed (exit {process.ExitCode})." +
-                (variables is null || variables.ContainsKey("AVP_FIXTURE_OFFLINE") ? "\n" + output : $" Isolated test resource {Name}."));
-        return output;
+        {
+            var command = args[0] switch
+            {
+                "deploy" or "destroy" or "publish" or "build" => $"{executable} {args[0]}",
+                "containers" => "wrangler registry list",
+                _ => "verify package assets"
+            };
+            throw new DashboardCliFailure(command, process.ExitCode, data, diagnostic,
+                File.Exists(events) ? File.ReadLines(events) : []);
+        }
+        return executable == "wrangler" ? data : data + "\n" + diagnostic;
     }
 
     public async Task VerifyArtifactsAsync(string owner, string version, IEnumerable<string> secrets, CancellationToken ct)
