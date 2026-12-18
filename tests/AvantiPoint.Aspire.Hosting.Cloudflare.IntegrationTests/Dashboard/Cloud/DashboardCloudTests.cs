@@ -69,7 +69,8 @@ public class DashboardCloudTests
         try
         {
             await traffic.ProvisionAsync(account, token, ct);
-            string? accessId = null;
+            DashboardDeploymentSnapshot? previous = null;
+            string? previousVersion = null;
             foreach (var version in new[] { "17.0.0", "17.0.0", "17.0.1" })
             {
                 variables["AVP_FIXTURE_VERSION"] = version;
@@ -80,9 +81,12 @@ public class DashboardCloudTests
                 if (!output.Contains($"https://{browser}", StringComparison.Ordinal) || !output.Contains(ingestion, StringComparison.Ordinal))
                     throw new InvalidOperationException("The Aspire deployment did not return the isolated Dashboard and OTLP URLs.");
                 await app.VerifyArtifactsAsync(owner, version, [token, read, key, command, traffic.Authorization, email], ct);
-                var deployedId = await VerifyStateAsync(true, ct);
-                accessId ??= deployedId;
-                Assert.Equal(accessId, deployedId);
+                var deployed = await VerifyStateAsync(true, ct)
+                    ?? throw new InvalidOperationException("Cloudflare did not report the deployed Dashboard.");
+                if (previous is not null)
+                    deployed.VerifyContinuity(previous, upgrade: version != previousVersion);
+                previous = deployed;
+                previousVersion = version;
                 // A deployment token's visibility does not prove the companion's
                 // separate read credential can discover the application.
                 await DashboardProbes.EventuallyAsync(async () =>
@@ -133,7 +137,7 @@ public class DashboardCloudTests
             Console.WriteLine($"Verified removal of {owner}, its ingestion Worker, Container, Access application, OTLP destinations and {app.Name}.");
         }
 
-        async Task<string?> VerifyStateAsync(bool deployed, CancellationToken cancellation)
+        async Task<DashboardDeploymentSnapshot?> VerifyStateAsync(bool deployed, CancellationToken cancellation)
         {
             for (var retry = 0; ; retry++)
             {
@@ -144,10 +148,13 @@ public class DashboardCloudTests
                     var worker = await api.SendAsync(HttpMethod.Get, $"workers/scripts/{name}/settings", null, cancellation, allowNotFound: true);
                     matches &= (worker.ValueKind == JsonValueKind.Object) == deployed;
                 }
+                var deployedContainers = new Dictionary<string, JsonElement>();
                 foreach (var name in new[] { owner, traffic.Container })
                 {
                     var containers = await api.SendAsync(HttpMethod.Get, $"containers/applications?name={name}", null, cancellation);
-                    matches &= containers.EnumerateArray().Count(item => item.GetProperty("name").GetString() == name) == expected;
+                    var found = containers.EnumerateArray().Where(item => item.GetProperty("name").GetString() == name).ToArray();
+                    matches &= found.Length == expected;
+                    if (found.Length == 1) deployedContainers.Add(name, found[0]);
                 }
 
                 var applications = await FindOwnedAsync("access/apps?per_page=20", 20,
@@ -158,8 +165,9 @@ public class DashboardCloudTests
                 foreach (var signal in new[] { "logs", "traces" })
                     matches &= exports.Count(item => item.GetProperty("name").GetString() == destinations + signal) == expected;
 
-                if (matches) return applications.SingleOrDefault().ValueKind == JsonValueKind.Undefined
-                    ? null : applications.Single().GetProperty("id").GetString();
+                if (matches)
+                    return deployed ? DashboardDeploymentSnapshot.Read(applications.Single(),
+                        deployedContainers[owner], deployedContainers[traffic.Container]) : null;
                 if (retry >= 10)
                     throw new InvalidOperationException($"Unexpected Cloudflare ownership, resource count or state for {owner} (deployed={deployed}).");
                 await Task.Delay(TimeSpan.FromSeconds(3), cancellation);
