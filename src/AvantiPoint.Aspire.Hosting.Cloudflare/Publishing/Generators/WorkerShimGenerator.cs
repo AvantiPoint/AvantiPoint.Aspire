@@ -104,8 +104,18 @@ internal static class WorkerShimGenerator
             });
             if (!accepted) return false;
             await this.destroy();
-            await this.startAndWaitForPorts();
-            return true;
+            // During a rollout the scheduler may still be releasing the previous
+            // instance. Retry only startup, never the destructive part of the command.
+            const deadline = Date.now() + 30000;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                await this.startAndWaitForPorts();
+                return true;
+              } catch (error) {
+                if (attempt >= 3 || Date.now() >= deadline) throw error;
+                await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
+              }
+            }
           } finally {
             this.restarting = false;
           }

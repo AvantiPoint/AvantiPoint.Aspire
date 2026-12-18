@@ -93,7 +93,11 @@ internal sealed class DashboardTraffic(DashboardAppHost app, string subdomain)
             using var received = await SendAsync(http, HttpMethod.Get, "received", ct);
             received.EnsureSuccessStatusCode();
             missing.ExceptWith(await received.Content.ReadFromJsonAsync<string[]>(ct) ?? []);
-            if (missing.Count == 0) return;
+            if (missing.Count == 0)
+            {
+                Console.WriteLine("Dashboard accepted API logs, metrics and traces and native Worker logs and traces.");
+                return;
+            }
             if (attempt is 11 or 35 or 71)
             {
                 Console.WriteLine($"Waiting for {string.Join(", ", missing)}.");

@@ -29,7 +29,13 @@ public class ContainerDashboardTests
                 export class Container {
                   constructor(ctx) { this.ctx = ctx; this.events = []; }
                   async destroy() { this.events.push('destroy'); }
-                  async startAndWaitForPorts() { this.events.push('start'); }
+                  async startAndWaitForPorts() {
+                    this.events.push('start');
+                    if (this.pendingRelease) {
+                      this.pendingRelease = false;
+                      throw new Error('Scheduler releasing prior instance');
+                    }
+                  }
                 }
                 export function getContainer(stub) { return stub; }
                 """, ct);
@@ -67,8 +73,9 @@ public class ContainerDashboardTests
                 assert.equal(await restart("api-worker", now, "http"), 403);
                 assert.equal(await restart("api-worker", now, "https", "GET"), 403);
                 assert.deepEqual(instance.events, []);
+                instance.pendingRelease = true;
                 assert.equal(await restart("api-worker"), 204);
-                assert.deepEqual(instance.events, ["destroy", "start"]);
+                assert.deepEqual(instance.events, ["destroy", "start", "start"]);
                 env.API_CONTAINER = new ApiContainer(ctx, env);
                 assert.equal(await restart("api-worker"), 409);
                 assert.deepEqual(env.API_CONTAINER.events, []);
