@@ -21,6 +21,7 @@ public class DeploymentParameterTests
         Assert.True(builder.ExecutionContext.IsRunMode);
 
         var zone = builder.AddDeploymentParameter("zone-id");
+        Assert.False(zone.Resource.Required);
 
         // No configuration supplied — in dev this must not block, resolving to empty.
         var value = await zone.Resource.GetValueAsync(TestContext.Current.CancellationToken);
@@ -33,6 +34,7 @@ public class DeploymentParameterTests
         var builder = DistributedApplication.CreateBuilder(Array.Empty<string>());
 
         var zone = builder.AddDeploymentParameter("zone-id", new ConstantDefault("dev-zone"));
+        Assert.False(zone.Resource.Required);
 
         var value = await zone.Resource.GetValueAsync(TestContext.Current.CancellationToken);
         Assert.Equal("dev-zone", value);
@@ -58,6 +60,7 @@ public class DeploymentParameterTests
 
         // In publish mode it is a real parameter — its manifest expression references the value
         // (it is not stubbed to empty as in run mode).
+        Assert.True(zone.Resource.Required);
         Assert.Equal("{zone-id.value}", zone.Resource.ValueExpression);
     }
 }
