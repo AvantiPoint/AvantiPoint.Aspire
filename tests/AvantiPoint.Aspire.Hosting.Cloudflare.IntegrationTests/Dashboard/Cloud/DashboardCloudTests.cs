@@ -14,7 +14,7 @@ public class DashboardCloudTests
     public async Task Isolated_deploy_redeploy_upgrade_and_destroy()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("AVP_DASHBOARD_LIVE") == "isolated",
-            "Requires an explicitly authorized Cloudflare Dashboard test account.");
+            "Requires explicit opt-in to a Cloudflare Dashboard deployment test.");
         var account = Required("DASHBOARD_TEST_ACCOUNT_ID");
         var token = Required("DASHBOARD_TEST_DEPLOY_TOKEN");
         var read = Required("DASHBOARD_TEST_READ_TOKEN");
@@ -46,7 +46,7 @@ public class DashboardCloudTests
         var runtime = new DashboardApiClient(control, read);
         var subdomain = (await api.SendAsync(HttpMethod.Get, "workers/subdomain", null, ct)).GetProperty("subdomain").GetString();
         if (subdomain is null || !Regex.IsMatch(subdomain, "^[a-z0-9-]+$"))
-            throw new InvalidOperationException("The dedicated test account must have a workers.dev subdomain.");
+            throw new InvalidOperationException("The integration account must have a workers.dev subdomain.");
         var traffic = new DashboardTraffic(app, subdomain);
         variables["AVP_FIXTURE_FORWARD_WORKER"] = traffic.Sink;
         variables["CLOUDFLARE_DASHBOARD_FORWARD_AUTHORIZATION"] = traffic.Authorization;
@@ -57,6 +57,12 @@ public class DashboardCloudTests
         var destinations = "avp-" + Hash($"{account}/{owner}") + "-";
 
         // Reject any collision *before* entering the cleanup scope. Never destroy an existing deployment.
+        // Login providers are shared across the account and survive application cleanup.
+        // Require an existing Cloudflare provider before creating even the test collector.
+        var providers = await FindOwnedAsync("access/identity_providers?per_page=20", 20,
+            item => item.TryGetProperty("type", out var type) && type.GetString() == "cloudflare", ct);
+        if (providers.Count == 0)
+            throw new InvalidOperationException("Configure the Cloudflare login provider in the integration account before testing.");
         await VerifyStateAsync(false, ct);
         await app.VerifyRegistryEmptyAsync(owner, account, token, ct);
         await app.VerifyRegistryEmptyAsync(traffic.Container, account, token, ct);
@@ -183,7 +189,7 @@ public class DashboardCloudTests
                 ownedItems.AddRange(items.EnumerateArray().Where(owned));
                 if (items.GetArrayLength() < pageSize) return ownedItems;
             }
-            throw new InvalidOperationException("Refusing to operate without a complete inventory of the isolated account.");
+            throw new InvalidOperationException("Refusing to operate without a complete inventory of the integration account.");
         }
     }
 

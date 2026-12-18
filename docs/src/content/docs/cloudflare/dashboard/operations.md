@@ -58,7 +58,13 @@ If deployment or removal stops partway through, retry the same operation with th
 
 ## Validate an isolated deployment
 
-The repository's **Integration** workflow can run a billable test against a dedicated account. Use a test account with Containers, a Workers subdomain and Zero Trust already configured. In the `dashboard-integration` GitHub environment set `DASHBOARD_TEST_ACCOUNT_ID`, `DASHBOARD_TEST_DEPLOY_TOKEN`, `DASHBOARD_TEST_READ_TOKEN` and `DASHBOARD_TEST_EMAIL`. Use [separate credentials with the feature permissions](../../getting-started/api-tokens/#dashboard-permissions). Choose a test identity that can sign in through the Cloudflare provider. Never run this test against production.
+Use the existing nonproduction Cloudflare integration account. The **Integration** workflow uses the `integration` GitHub environment. Each run chooses a unique application name, checks for collisions before provisioning and verifies removal of its resources. Containers are billable. Never run this test against production.
+
+Use **Check Dashboard API access** for a read-only diagnostic. This option takes precedence over deployment. It reports which APIs the deployment token can read and whether the additional settings exist. It cannot verify write permissions. For a live run, the account needs Containers, a Workers subdomain, Zero Trust and an existing Cloudflare login provider. The test checks for the shared provider before provisioning. Grant only read access to the organization and identity providers.
+
+- Reuse `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. If the Worker and R2 token lacks [Dashboard deployment permissions](../../getting-started/api-tokens/#dashboard-permissions), set `DASHBOARD_TEST_DEPLOY_TOKEN` on the same account to keep the scheduled tests narrowly scoped.
+- Set `DASHBOARD_TEST_READ_TOKEN` to a separate read-only credential for runtime discovery and logs. Never reuse the deployment token here.
+- Set `DASHBOARD_TEST_EMAIL` to the allowed test identity that can sign in through the Cloudflare provider.
 
 Select the isolated Dashboard test when starting **Integration** manually. The test checks for collisions, deploys twice at the original version and once at an upgraded version, checks anonymous and invalid requests, and exercises both a Worker and an instrumented .NET container. It checks the API's startup ID before and after a signed restart, rejects unsigned requests and replays, and checks for forwarded .NET logs, traces and metrics and native Worker logs and traces. A separate collector Worker stores only receipt flags in a Durable Object. The fixture tests direct OTLP requests separately and checks cleanup for both containers, their images, Workers, Access and exports. The scheduled Worker and R2 tests skip this deployment.
 
