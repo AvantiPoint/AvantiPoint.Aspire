@@ -115,6 +115,7 @@ public class DashboardCloudTests
                 {
                     // Keep fresh, uniquely identifiable traffic flowing for an interactive
                     // Cloudflare sign-in. Never print or automate use of an Access cookie.
+                    var startup = await traffic.RequestAsync(http, ct);
                     var url = $"https://{browser}/resources";
                     Console.WriteLine($"Open {url} with the test account. Inspection ends in 15 minutes.");
                     if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } temp)
@@ -122,7 +123,14 @@ public class DashboardCloudTests
                     for (var sample = 0; sample < 30; sample++)
                     {
                         await Task.Delay(TimeSpan.FromSeconds(30), ct);
-                        await traffic.RequestAsync(http, ct);
+                        var current = await traffic.RequestAsync(http, ct);
+                        if (current != startup)
+                        {
+                            // A platform eviction can also change the process. Correlate this
+                            // observation with the command result and the API's structured log.
+                            Console.WriteLine($"Inspection sample {sample + 1} at {DateTimeOffset.UtcNow:O} observed a new API startup ID.");
+                            startup = current;
+                        }
                         using var response = await http.GetAsync(probe, ct);
                         response.EnsureSuccessStatusCode();
                     }

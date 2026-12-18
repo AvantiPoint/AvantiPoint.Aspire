@@ -51,7 +51,7 @@ internal static class DashboardProbeApi
             app.MapGet("/traffic", (HttpResponse response) =>
             {
                 requests.Add(1);
-                app.Logger.LogInformation("Dashboard API isolated probe");
+                app.Logger.LogInformation("Dashboard API isolated probe {StartupId}", startupId);
                 response.Headers.CacheControl = "no-store";
                 return Results.Text(startupId);
             });

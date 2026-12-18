@@ -70,7 +70,11 @@ Select the isolated Dashboard test when starting **Integration** manually. The t
 
 After the run, verify the cleanup result before revoking temporary tokens. Delete the corresponding temporary secrets from the GitHub environment. Keep the original integration credentials in place.
 
-Select the inspection option to leave the upgraded deployment running for 15 minutes while the test generates traffic. Open the link printed in the running job. Sign in with the authorized Cloudflare account. Confirm that the Worker appears in Resources, console output includes `Dashboard isolated probe`, the API resource has a structured log containing `Dashboard API isolated probe` and a counter called `dashboard.probe.requests`, synthetic structured logs include `Cloudflare Dashboard integration`, traces include `dashboard-probe` and metrics include `dashboard.probe`. Reload and verify that the Blazor WebSocket reconnects. Try another identity in a separate browser profile and confirm denial. Let the workflow finish so it can remove the infrastructure and verify the result. A successful unattended job does not establish that interactive sign-in worked.
+Select the inspection option to leave the upgraded deployment running for 15 minutes while the test generates traffic. Open the link printed in the running job. Sign in with the authorized Cloudflare account. Confirm that the Worker appears in Resources, console output includes `Dashboard isolated probe`, the API resource has a structured log containing `Dashboard API isolated probe` and a counter called `dashboard.probe.requests`, synthetic structured logs include `Cloudflare Dashboard integration`, traces include `dashboard-probe` and metrics include `dashboard.probe`. Reload and verify that the Blazor WebSocket reconnects.
+
+To verify a restart, open a recent API structured log and note its `StartupId` property. Run **Restart** on the API from **Resources** and check the command result. Within the next few traffic samples, open a newer API log and confirm that `StartupId` changed. The test samples every 30 seconds and records the UTC time when it observes a new process. Match that observation to the command and the log timestamps. An idle eviction can also change the identifier.
+
+Try another identity in a separate browser profile and confirm denial. Let the workflow finish so it can remove the infrastructure and verify the result. A successful unattended job does not establish that interactive sign-in worked.
 
 ## Troubleshooting
 
