@@ -86,6 +86,24 @@ await api.publishAsCloudflareContainer({
 
 The [hosted Aspire Dashboard](../../dashboard/deployment/) can configure [OTLP for your API](../../dashboard/telemetry/) automatically. Enable instrumentation in your service. The generated Worker manages the `ASPIRE_CF_OTLP_TOKEN` secret for automatic ingestion and `ASPIRE_CF_RESTART_KEY` for [optional restart](../../dashboard/resources/#optional-container-restart). Reserve these names for the integration.
 
+### Destroying a container
+
+For containers with automatic telemetry or signed restarts, the publisher stores an `ASPIRE_CF_OWNER_…` secret marker on the Worker. Keep the same account, application name, environment name and Worker name for [`aspire destroy`](../../dashboard/operations/#cleanup). The integration checks the marker and the Worker's local Durable Object binding before deleting the linked container application. It then removes image tags attributable to the Worker's versions and deletes the Worker without forcing removal. Shared repositories and tags of unknown origin are preserved. If cleanup stops after deleting the application, leave the Worker in place and retry with the same settings.
+
+If you supply your own OTLP endpoint and credentials, the publisher may skip automatic instrumentation. For a deployment that manages its own telemetry, make that choice explicit and keep it through deployment and teardown.
+
+```csharp
+builder.AddCloudflareEnvironment().WithDashboard(options =>
+{
+    options.AutomaticTelemetry = false;
+    options.AllowRestart = false;
+});
+```
+
+These settings apply to all application containers in the environment. Unenrolled containers use the existing Wrangler Worker deletion path. Verify the target account, Worker, container application and image repository before teardown. Check the Cloudflare console afterward for remaining applications or images and remove only artifacts you own.
+
+A standalone destroy cannot infer past OTLP overrides. If automatic enrollment is enabled and the marker is missing or belongs to a different deployment, cleanup stops. Check the original AppHost and Cloudflare bindings. Never add a replacement marker or disable ownership checks to bypass a conflict. For a legacy or manually instrumented Worker without a marker, establish ownership independently before using its original deployment process to clean up.
+
 ## Environment & configuration
 
 The publisher discovers runtime binding names from `WithReference` and `WithEnvironment` without embedding their values in generated Worker code. Configure each name on the target Worker as a Cloudflare secret or non-secret string binding, as appropriate. Local-only variables (OpenTelemetry endpoints, service-discovery URLs, and the local listen URL) are filtered out. The generated Linux runtime image currently supports ASP.NET Core applications targeting `net10.0`.
