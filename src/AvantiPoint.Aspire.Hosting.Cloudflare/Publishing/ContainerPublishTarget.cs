@@ -6,6 +6,7 @@ using AvantiPoint.Aspire.Hosting.Cloudflare.Cli;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Telemetry;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing.Generators;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -105,7 +106,7 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
         var host = context.Services.GetRequiredService<IHostEnvironment>();
         var options = annotation.Environment.DashboardOptions;
         var ownership = new ContainerSecretOwnership(context.AccountId, annotation.WorkerName,
-            dashboard?.ApplicationName ?? options.ApplicationName ?? host.ApplicationName,
+            dashboard?.ApplicationName ?? options.ApplicationName ?? context.Services.GetService<IConfiguration>()?["AppHost:DashboardApplicationName"] ?? host.ApplicationName,
             dashboard?.EnvironmentName ?? options.EnvironmentName ?? $"{annotation.Environment.Name}-{host.EnvironmentName}");
         secrets = await ownership.PrepareAsync(management, secrets, cancellationToken).ConfigureAwait(false);
         if (secrets.Count != 0)

@@ -11,7 +11,7 @@ internal sealed class CloudflareResourceSource : IResourceSource
     private readonly HttpClient _http;
     private readonly LiveSettings _settings;
     private readonly TimeProvider _clock;
-    private readonly ResourceDiscovery _discovery;
+    private readonly CloudflareReadClient _api;
     private readonly Dictionary<string, DashboardResource> _resources;
     private readonly Dictionary<string, ConsoleLogReader> _logs;
     private readonly SemaphoreSlim _refresh = new(1);
@@ -24,11 +24,10 @@ internal sealed class CloudflareResourceSource : IResourceSource
         _http = http;
         _settings = settings;
         _clock = clock;
-        var api = new CloudflareReadClient(http, settings, clock);
-        _discovery = new ResourceDiscovery(api, settings);
+        _api = new CloudflareReadClient(http, settings, clock);
         _resources = settings.Inventory.Resources.ToDictionary(r => r.Name, StringComparer.Ordinal);
         _logs = _resources.Values.Where(r => (r.Type is "Worker" or "Container") && !string.IsNullOrWhiteSpace(r.CloudflareId))
-            .ToDictionary(r => r.Name, r => new ConsoleLogReader(api, r, settings, clock), StringComparer.Ordinal);
+            .ToDictionary(r => r.Name, r => new ConsoleLogReader(_api, r, settings, clock), StringComparer.Ordinal);
     }
 
     public async Task<IReadOnlyList<ResourceSnapshot>> GetSnapshotAsync(CancellationToken cancellationToken)
@@ -39,10 +38,11 @@ internal sealed class CloudflareResourceSource : IResourceSource
             if (_clock.GetUtcNow() < _expires)
                 return _cached;
 
+            var discovery = new ResourceDiscovery(_api, _settings);
             var next = new ResourceSnapshot[_resources.Count];
             await Parallel.ForEachAsync(Enumerable.Range(0, next.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
-                async (index, ct) => next[index] = await _discovery.InspectAsync(_settings.Inventory.Resources[index], ct));
+                async (index, ct) => next[index] = await discovery.InspectAsync(_settings.Inventory.Resources[index], ct));
             _cached = next;
             _expires = _clock.GetUtcNow() + _settings.Interval;
             return next;
@@ -87,7 +87,7 @@ internal sealed class CloudflareResourceSource : IResourceSource
         {
             var snapshot = await GetSnapshotAsync(cancellationToken);
             if (!snapshot.Any(r => r.Name == name && r.Commands.Contains(command)) ||
-                await _discovery.RestartOriginAsync(resource, cancellationToken) is not Uri origin)
+                await new ResourceDiscovery(_api, _settings).RestartOriginAsync(resource, cancellationToken) is not Uri origin)
                 return false;
 
             // The Worker has only its own derived key. The master key and Cloudflare

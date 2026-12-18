@@ -1,11 +1,24 @@
 name: Dashboard integration
 
 on:
+  workflow_call:
+    inputs:
+      confirm_isolated_account:
+        required: true
+        type: boolean
+      inspect:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       confirm_isolated_account:
         description: "Use a dedicated test account and billable Containers, deploy three times and destroy"
         required: true
+        type: boolean
+        default: false
+
+      inspect:
+        description: "Keep the upgraded Dashboard open for a 15-minute interactive Cloudflare sign-in"
         type: boolean
         default: false
 
@@ -53,6 +66,7 @@ jobs:
       - name: Deploy, redeploy, upgrade and verify cleanup
         env:
           AVP_DASHBOARD_LIVE: isolated
+          AVP_DASHBOARD_INSPECT: ${{ inputs.inspect }}
           DASHBOARD_TEST_ACCOUNT_ID: ${{ secrets.DASHBOARD_TEST_ACCOUNT_ID }}
           DASHBOARD_TEST_DEPLOY_TOKEN: ${{ secrets.DASHBOARD_TEST_DEPLOY_TOKEN }}
           DASHBOARD_TEST_READ_TOKEN: ${{ secrets.DASHBOARD_TEST_READ_TOKEN }}
@@ -64,5 +78,14 @@ jobs:
               exit 1
             fi
           done
+          if [[ "$AVP_DASHBOARD_INSPECT" == true ]]; then
+            (
+              urlfile="$RUNNER_TEMP/dashboard-inspection-url"
+              until [[ -s "$urlfile" ]]; do sleep 5; done
+              echo "::notice::Open $(cat "$urlfile") for the next 15 minutes. Use the isolated Cloudflare test identity."
+            ) &
+            watcher=$!
+            trap 'kill "$watcher" 2>/dev/null || true' EXIT
+          fi
           dotnet test --project tests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests/AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.csproj -c Release --no-build \
             --filter-class AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests.Dashboard.Cloud.DashboardCloudTests

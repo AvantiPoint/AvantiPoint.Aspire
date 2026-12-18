@@ -68,7 +68,6 @@ internal static class DashboardArtifacts
             OTLP_HOST = plan.IngestionEndpoint.Host,
             ACCESS_ISSUER = access?.Issuer ?? "",
             ACCESS_AUD = access?.Audience ?? "",
-            ACCESS_EMAILS = JsonSerializer.Serialize(access is { Emails.Length: 0 } && options.AccessMode == CloudflareDashboardAccessMode.AccountMembers ? ["*"] : access?.Emails ?? []),
             TELEMETRY_ENABLED = plan.TelemetryEnabled ? "true" : "false",
             CONTAINER_ENV = JsonSerializer.Serialize(container),
             IDLE_SECONDS = Number(options.IdleSeconds),

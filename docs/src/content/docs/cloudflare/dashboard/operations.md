@@ -56,6 +56,14 @@ Use the original account, application name, environment, hostnames and enabled D
 
 If deployment or removal stops partway through, retry the same operation with the same identity. Ownership checks protect existing Workers, container applications, Access applications and images. Do not rename generated Workers, remove ownership markers or reuse their image repositories. Verify the remaining resources in Cloudflare after cleanup. Shared identity providers and unrecognized images can remain intentionally.
 
+## Validate an isolated deployment
+
+The repository's **Integration** workflow can run a billable test against a dedicated account. Use a test account with Containers, a Workers subdomain and Zero Trust already configured. In the `dashboard-integration` GitHub environment set `DASHBOARD_TEST_ACCOUNT_ID`, `DASHBOARD_TEST_DEPLOY_TOKEN`, `DASHBOARD_TEST_READ_TOKEN` and `DASHBOARD_TEST_EMAIL`. Use [separate credentials with the feature permissions](../../getting-started/api-tokens/#dashboard-permissions). Choose a test identity that can sign in through the Cloudflare provider. Never run this test against production.
+
+Select the isolated Dashboard test when starting **Integration** manually. The test checks for name collisions, deploys twice at the original version and once at an upgraded version, checks anonymous and invalid requests, exercises the probe Worker, sends OTLP and checks cleanup. The scheduled Worker and R2 tests skip this deployment.
+
+Select the inspection option to leave the upgraded deployment running for 15 minutes while the test generates traffic. Open the link printed in the running job. Sign in with the authorized Cloudflare account. Confirm that the Worker appears in Resources, console output includes `Dashboard isolated probe`, structured logs include `Cloudflare Dashboard integration`, traces include `dashboard-probe` and metrics include `dashboard.probe`. Reload and verify that the Blazor WebSocket reconnects. Try another identity in a separate browser profile and confirm denial. Let the workflow finish so it can remove the infrastructure and verify the result. A successful unattended job does not establish that interactive sign-in worked.
+
 ## Troubleshooting
 
 | Symptom | What to check |

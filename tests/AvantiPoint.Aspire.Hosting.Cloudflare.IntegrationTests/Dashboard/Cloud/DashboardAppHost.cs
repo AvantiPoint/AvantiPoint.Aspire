@@ -18,7 +18,12 @@ internal sealed class DashboardAppHost : IDisposable
         var package = Environment.GetEnvironmentVariable(PackageVariable);
         if (string.IsNullOrWhiteSpace(package) || !File.Exists(package))
             throw new InvalidOperationException("Supply a built Cloudflare hosting package through AVP_DASHBOARD_TEST_PACKAGE.");
-        package = Path.GetFullPath(package);
+        // Build repeatedly against the same git-height version without reusing a
+        // previous package or keeping the original nupkg locked during CLI publish.
+        var feed = root.CreateSubdirectory("feed");
+        var snapshot = Path.Combine(feed.FullName, Path.GetFileName(package));
+        File.Copy(Path.GetFullPath(package), snapshot);
+        package = snapshot;
         using var archive = ZipFile.OpenRead(package);
         using var metadata = archive.GetEntry(PackageName + ".nuspec")?.Open()
             ?? throw new InvalidDataException("Unexpected NuGet package.");
@@ -187,6 +192,7 @@ internal sealed class DashboardAppHost : IDisposable
             || k.StartsWith("CLOUDFLARE_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CF_", StringComparison.OrdinalIgnoreCase)).ToArray())
             info.Environment.Remove(key);
         info.Environment.Remove("AVP_FIXTURE_OFFLINE");
+        info.Environment["NUGET_PACKAGES"] = Path.Combine(root.FullName, ".packages");
         if (variables is not null)
             foreach (var pair in variables) info.Environment[pair.Key] = pair.Value;
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {executable}.");

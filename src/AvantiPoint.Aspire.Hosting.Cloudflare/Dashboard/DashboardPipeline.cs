@@ -63,6 +63,8 @@ internal static class DashboardPipeline
             plan.BrowserEndpoint.Host, options.AccessMode, options.AllowedEmails?.Split(',',
                 StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [],
             options.SessionDuration, isCi, ct).ConfigureAwait(false);
+        // The policy is managed in Access. Keep its user identities out of published files and Wrangler logs.
+        secrets["ACCESS_EMAILS"] = DashboardCredentials.AccessEmails(access, options.AccessMode);
         await DashboardArtifacts.WriteWorkersAsync(plan, options, access, ct).ConfigureAwait(false);
         await workers.DeployAsync(plan.WorkerName, plan.Directory, secrets, true, ct).ConfigureAwait(false);
         if (plan.TelemetryEnabled)

@@ -6,6 +6,13 @@ using Model;
 
 internal sealed class ResourceDiscovery(CloudflareReadClient api, LiveSettings settings)
 {
+    // Each refresh or command gets its own discovery session. Share account and script
+    // lookups within a poll, never across a redeploy or a command authorization check.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<JsonElement>>> _subdomains = new();
+
+    private Task<JsonElement> SubdomainAsync(string path, CancellationToken ct) =>
+        _subdomains.GetOrAdd(path, key => new Lazy<Task<JsonElement>>(() => api.ReadAsync(key, ct))).Value;
+
     public async Task<ResourceSnapshot> InspectAsync(DashboardResource resource, CancellationToken ct)
     {
         var properties = new Dictionary<string, string>();
@@ -76,6 +83,9 @@ internal sealed class ResourceDiscovery(CloudflareReadClient api, LiveSettings s
                 found = await api.ReadAsync($"pages/projects/{escaped}", ct);
                 if (found.Text("name") != id)
                     found = default;
+                if (found.Text("subdomain") is string host &&
+                    Regex.IsMatch(host, @"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev\z"))
+                    AddOrigin(endpoints, "pages.dev", $"https://{host}");
                 var stage = found.Field("latest_deployment").Field("latest_stage").Text("status");
                 if (stage is "success" or "failure" or "active" or "canceled" or "skipped" or "idle")
                     properties["latestDeployment"] = stage;
@@ -117,6 +127,8 @@ internal sealed class ResourceDiscovery(CloudflareReadClient api, LiveSettings s
         }
         if (found.ValueKind != JsonValueKind.Object)
             return snapshot;
+        if (resource.Type is "Worker" or "Container" && await WorkerOriginAsync(id, ct) is string origin)
+            AddOrigin(endpoints, "workers.dev", origin);
         properties["deployment"] = "Provisioned";
         return snapshot with { State = snapshot.State ?? "Provisioned" };
     }
@@ -162,12 +174,27 @@ internal sealed class ResourceDiscovery(CloudflareReadClient api, LiveSettings s
                 }
             }
         }
-        var script = await api.ReadAsync($"workers/scripts/{worker}/subdomain", ct);
+        return await WorkerOriginAsync(worker, ct) is string origin
+            ? new Uri($"{origin}/_aspire/restart") : null;
+    }
+
+    private static void AddOrigin(Dictionary<string, string> endpoints, string key, string origin)
+    {
+        if (!endpoints.Values.Contains(origin, StringComparer.OrdinalIgnoreCase))
+            endpoints.TryAdd(key, origin);
+    }
+
+    private async Task<string?> WorkerOriginAsync(string worker, CancellationToken ct)
+    {
+        const string label = @"\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\z";
+        if (!Regex.IsMatch(worker, label))
+            return null;
+        var script = await SubdomainAsync($"workers/scripts/{worker}/subdomain", ct);
         if (script.Field("enabled").ValueKind != JsonValueKind.True)
             return null;
-        var account = await api.ReadAsync("workers/subdomain", ct);
-        return account.Text("subdomain") is string zone && Regex.IsMatch(zone, @"\A[a-zA-Z0-9-]{1,63}\z")
-            ? new Uri($"https://{worker}.{zone}.workers.dev/_aspire/restart") : null;
+        var account = await SubdomainAsync("workers/subdomain", ct);
+        return account.Text("subdomain") is string zone && Regex.IsMatch(zone, label)
+            ? $"https://{worker}.{zone}.workers.dev" : null;
     }
 
     private static Dictionary<string, string> Origins(Dictionary<string, string> endpoints) =>

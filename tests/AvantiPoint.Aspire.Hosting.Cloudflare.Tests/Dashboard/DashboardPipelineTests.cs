@@ -90,13 +90,18 @@ public class DashboardPipelineTests
             await DashboardArtifacts.WriteWorkersAsync(plan, options, null, ct);
             var file = Path.Combine(plan.Directory, "wrangler.jsonc");
             using var initial = JsonDocument.Parse(await File.ReadAllTextAsync(file, ct));
-            Assert.Equal("[]", initial.RootElement.GetProperty("vars").GetProperty("ACCESS_EMAILS").GetString());
-            await DashboardArtifacts.WriteWorkersAsync(plan, options, new DashboardAccessBinding("app", "https://team.cloudflareaccess.com", "aud", []), ct);
+            Assert.False(initial.RootElement.GetProperty("vars").TryGetProperty("ACCESS_EMAILS", out _));
+            var binding = new DashboardAccessBinding("app", "https://team.cloudflareaccess.com", "aud", []);
+            Assert.Equal("[\"*\"]", DashboardCredentials.AccessEmails(binding, options.AccessMode));
+            Assert.Equal("[]", DashboardCredentials.AccessEmails(binding, CloudflareDashboardAccessMode.ExplicitUsers));
+            options.AccessMode = CloudflareDashboardAccessMode.ExplicitUsers;
+            await DashboardArtifacts.WriteWorkersAsync(plan, options,
+                new DashboardAccessBinding("app", "https://team.cloudflareaccess.com", "aud", ["private-user@example.org"]), ct);
             var config = await File.ReadAllTextAsync(file, ct);
             using var active = JsonDocument.Parse(config);
             var root = active.RootElement;
             Assert.Equal("aspire-probe", root.GetProperty("vars").GetProperty("CF_DASHBOARD_OWNER").GetString());
-            Assert.Equal("[\"*\"]", root.GetProperty("vars").GetProperty("ACCESS_EMAILS").GetString());
+            Assert.DoesNotContain("private-user@example.org", config);
             Assert.False(root.GetProperty("preview_urls").GetBoolean());
             Assert.Single(root.GetProperty("triggers").GetProperty("crons").EnumerateArray());
             Assert.Equal(1, root.GetProperty("containers")[0].GetProperty("max_instances").GetInt32());

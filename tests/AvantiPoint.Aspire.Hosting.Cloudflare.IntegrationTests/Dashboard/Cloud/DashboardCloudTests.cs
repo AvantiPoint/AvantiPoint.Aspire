@@ -69,12 +69,26 @@ public class DashboardCloudTests
                     throw new InvalidOperationException("Deployment diagnostics exposed a test credential.");
                 if (!output.Contains($"https://{browser}", StringComparison.Ordinal) || !output.Contains(ingestion, StringComparison.Ordinal))
                     throw new InvalidOperationException("The Aspire deployment did not return the isolated Dashboard and OTLP URLs.");
-                await app.VerifyArtifactsAsync(owner, version, [token, read, key], ct);
+                await app.VerifyArtifactsAsync(owner, version, [token, read, key, email], ct);
                 var deployedId = await VerifyStateAsync(true, ct);
                 accessId ??= deployedId;
                 Assert.Equal(accessId, deployedId);
                 await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name, key, ct);
                 Console.WriteLine($"Verified {version} deployment, access enforcement and authenticated OTLP ingestion.");
+                if (version == "17.0.1" && Environment.GetEnvironmentVariable("AVP_DASHBOARD_INSPECT") == "true")
+                {
+                    // Keep fresh, uniquely identifiable traffic flowing for an interactive
+                    // Cloudflare sign-in. Never print or automate use of an Access cookie.
+                    var url = $"https://{browser}/resources";
+                    Console.WriteLine($"Open {url} with the test account. Inspection ends in 15 minutes.");
+                    if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } temp)
+                        await File.WriteAllTextAsync(Path.Combine(temp, "dashboard-inspection-url"), url, ct);
+                    for (var sample = 0; sample < 30; sample++)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(30), ct);
+                        await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name, key, ct);
+                    }
+                }
             }
         }
         finally

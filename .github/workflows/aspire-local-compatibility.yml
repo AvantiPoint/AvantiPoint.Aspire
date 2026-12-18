@@ -50,6 +50,13 @@ jobs:
           test -f "$AVP_DASHBOARD_TEST_PACKAGE"
           export CLOUDFLARE_DASHBOARD_DOCKER_TEST=1
           export CLOUDFLARE_DASHBOARD_BROWSER="$(command -v google-chrome)"
+          sdk=aspire.dashboard.sdk.linux-x64
+          archive="$RUNNER_TEMP/$sdk.17.0.2.nupkg"
+          curl -fsSL --retry 3 "https://api.nuget.org/v3-flatcontainer/$sdk/17.0.2/$sdk.17.0.2.nupkg" -o "$archive"
+          dotnet nuget verify --all "$archive"
+          unzip -q "$archive" 'tools/*' -d "$RUNNER_TEMP/ui-dashboard"
+          export CLOUDFLARE_DASHBOARD_UI_EXECUTABLE="$RUNNER_TEMP/ui-dashboard/tools/Aspire.Dashboard"
+          chmod +x "$CLOUDFLARE_DASHBOARD_UI_EXECUTABLE"
           dotnet test --solution AvantiPoint.Aspire.slnx -c Release --no-build
       - name: Restore generated TypeScript SDK
         if: matrix.apphost == 'TypeScript'

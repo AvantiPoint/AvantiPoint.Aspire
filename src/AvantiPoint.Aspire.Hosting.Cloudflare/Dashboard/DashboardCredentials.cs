@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Access;
 using Microsoft.Extensions.Configuration;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
@@ -8,6 +10,10 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
 /// <summary>Never stored in the deployment model, configuration output or pipeline summary.</summary>
 internal static class DashboardCredentials
 {
+    internal static string AccessEmails(DashboardAccessBinding binding, CloudflareDashboardAccessMode mode)
+        => JsonSerializer.Serialize(binding.Emails.Length == 0 && mode == CloudflareDashboardAccessMode.AccountMembers
+            ? new[] { "*" } : binding.Emails);
+
     internal static Dictionary<string, string> Resolve(DashboardDeployment plan, CloudflareDashboardOptions options,
         IConfiguration config, string deployToken)
     {

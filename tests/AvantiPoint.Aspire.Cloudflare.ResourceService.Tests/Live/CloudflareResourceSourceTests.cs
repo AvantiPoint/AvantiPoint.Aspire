@@ -16,7 +16,9 @@ public sealed class CloudflareResourceSourceTests
     {
         using var http = new HttpClient(new ReadHandler(request =>
         {
-            Assert.EndsWith("/workers/scripts/store-api/deployments", request.RequestUri!.AbsolutePath);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/subdomain", StringComparison.Ordinal))
+                return Result(new { enabled = false });
+            Assert.EndsWith("/workers/scripts/store-api/deployments", request.RequestUri.AbsolutePath);
             return Result(new { deployments = new[] { new { created_on = "2026-12-18T10:00:00Z" } } });
         }));
         var resource = new DashboardResource
@@ -26,6 +28,7 @@ public sealed class CloudflareResourceSourceTests
         };
         var source = new CloudflareResourceSource(http, Settings(resource), TimeProvider.System);
         var worker = Assert.Single(await source.GetSnapshotAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(worker.Endpoints);
         Assert.Equal("store-api", worker.Properties["service.name"]);
         Assert.Equal("Provisioned", worker.State);
         Assert.Contains("2026-12-18", worker.Properties["activeDeployment"]);
@@ -67,6 +70,76 @@ public sealed class CloudflareResourceSourceTests
         var withoutOptIn = Container with { Properties = new() { ["containerApplication"] = "store-api-productscontainer" } };
         var disabled = new CloudflareResourceSource(http, Settings(withoutOptIn, true), TimeProvider.System);
         Assert.False(await disabled.ExecuteAsync("products", "restart", ct));
+    }
+
+    [Theory]
+    [InlineData("shop", "shop-42.pages.dev", true)]
+    [InlineData("different", "shop-42.pages.dev", false)]
+    [InlineData("shop", "shop.pages.dev.example.org", false)]
+    [InlineData("shop", "https://user:secret@shop.pages.dev", false)]
+    [InlineData("shop", null, false)]
+    public async Task Pages_uses_only_the_matching_project_subdomain(string name, string? subdomain, bool valid)
+    {
+        using var http = new HttpClient(new ReadHandler(_ => Result(new { name, subdomain })));
+        var resource = new DashboardResource { Type = "Pages", Name = "web", CloudflareId = "shop" };
+        var source = new CloudflareResourceSource(http, Settings(resource), TimeProvider.System);
+        var current = Assert.Single(await source.GetSnapshotAsync(TestContext.Current.CancellationToken));
+        if (valid)
+            Assert.Equal("https://shop-42.pages.dev", current.Endpoints["pages.dev"]);
+        else
+            Assert.Empty(current.Endpoints);
+        Assert.Empty(current.Commands);
+    }
+
+    [Theory]
+    [InlineData("store-api", "store", true)]
+    [InlineData("store-api", "store.evil.org", false)]
+    [InlineData("store-api", "", false)]
+    [InlineData("store.api", "store", false)]
+    public async Task Workers_and_containers_expose_only_enabled_verified_development_domains(
+        string script, string subdomain, bool valid)
+    {
+        var accountLookups = 0;
+        var scriptLookups = 0;
+        using var http = new HttpClient(new ReadHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/workers/subdomain", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref accountLookups);
+                return Result(new { subdomain });
+            }
+            if (path.EndsWith("/subdomain", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref scriptLookups);
+                return Result(new { enabled = true });
+            }
+            if (path.EndsWith("/deployments", StringComparison.Ordinal))
+                return Result(new { deployments = new[] { new { id = "active" } } });
+            return Result(new[] { new { name = "store-api-productscontainer" } });
+        }));
+        var worker = new DashboardResource { Type = "Worker", Name = "api", CloudflareId = script };
+        var container = Container with { CloudflareId = script };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["CF_DASHBOARD_APPLICATION"] = "store",
+            ["CF_DASHBOARD_ENVIRONMENT"] = "stage",
+            ["CF_DASHBOARD_ACCOUNT_ID"] = Account,
+            ["CF_DASHBOARD_READ_TOKEN"] = Read
+        }).Build();
+        var settings = new LiveSettings(configuration, new DashboardInventory("store", "stage", [worker, container]));
+        var source = new CloudflareResourceSource(http, settings, TimeProvider.System);
+        var current = await source.GetSnapshotAsync(TestContext.Current.CancellationToken);
+        Assert.All(current, item =>
+        {
+            if (valid)
+                Assert.Equal("https://store-api.store.workers.dev", item.Endpoints["workers.dev"]);
+            else
+                Assert.False(item.Endpoints.ContainsKey("workers.dev"));
+            Assert.Empty(item.Commands);
+        });
+        Assert.Equal("https://api.example.org", current[1].Endpoints["api"]);
+        Assert.True(scriptLookups <= 1 && accountLookups <= 1);
     }
 
     private const string Account = "0123456789abcdef0123456789abcdef";
