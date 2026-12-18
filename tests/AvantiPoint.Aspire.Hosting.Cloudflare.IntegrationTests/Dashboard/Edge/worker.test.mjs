@@ -82,7 +82,7 @@ function fixture(options = {}) {
 }
 
 const access = token => ({ "cf-access-jwt-assertion": token });
-function exportRequest(token = primary, type = "application/json", body = '{"resourceLogs":[]}', extra = {}) {
+function exportRequest(token = primary, type = "application/json", body = '{"resourceLogs":[{}]}', extra = {}) {
     return { method: "POST", headers: { authorization: "Bearer " + token, "content-type": type, ...extra }, body };
 }
 
@@ -155,6 +155,47 @@ test("ingestion limits, authentication and signal routing are independent of the
     assert.equal(starts.length, 0);
 });
 
+test("authenticated Cloudflare destination checks need no VM or downstream forwarding", async () => {
+    const { send, starts, calls, pending } = fixture({ OTLP_MAX_BYTES: 128, FORWARD_URL: "https://backend.example.com" });
+    const logs = ingestion + "/v1/logs", traces = ingestion + "/v1/traces";
+    const empty = '{"resourceLogs":[]}';
+    assert.equal((await send(logs, exportRequest("wrong", "application/json", empty))).status, 401);
+    assert.equal((await send(logs, exportRequest(primary, "application/json", empty.padEnd(129)))).status, 413);
+    for (const [path, request] of [
+        [logs, exportRequest(primary, "application/json", ' \t{ "resourceLogs" : [\r\n] }\n')],
+        [traces, exportRequest(previous, "application/json; charset=utf-8", gzipSync('{"resourceSpans":[]}'),
+            { "content-encoding": "gzip" })]
+    ]) {
+        const result = await send(path, request);
+        assert.equal(result.status, 200);
+        assert.equal(result.headers.get("content-type"), "application/json");
+        assert.equal(await result.text(), "{}");
+    }
+    assert.equal(starts.length, 0);
+    assert.equal(pending.length, 0);
+    assert.equal(calls.length, 0);
+});
+
+test("only the exact empty JSON envelope for the matching signal short-circuits", async () => {
+    const { send, calls } = fixture();
+    const payloads = [
+        '{"resourceLogs":[{}],"resourceLogs":[]}',
+        '{"resourceLogs":[],"resourceLogs":[{}]}',
+        '{"resourceLogs":[],"extra":true}',
+        '{"resourceSpans":[]}',
+        '{"resourceLogs":[{}]}',
+        '{"resourceLogs":[]}{}',
+        '{"resourceLogs":\u00a0[]}'
+    ];
+    for (const body of payloads) {
+        await send(ingestion + "/v1/logs", exportRequest(primary, "application/json", body));
+    }
+    await send(ingestion + "/v1/metrics", exportRequest(primary, "application/json", '{"resourceLogs":[]}'));
+    await send(ingestion + "/v1/logs", exportRequest(primary, "application/x-protobuf", '{"resourceLogs":[]}'));
+    assert.equal(calls.length, payloads.length + 2);
+    assert.deepEqual(await Promise.all(calls.slice(0, payloads.length).map(c => c.request.text())), payloads);
+});
+
 test("a pre-existing collector binding gets only accepted signals and its own auth", async () => {
     const deliveries = [];
     const { send, pending } = fixture({
@@ -176,7 +217,7 @@ test("both active exporter keys reach the same container, private OTLP auth surv
     });
     const responses = await Promise.all([
         send(ingestion + "/v1/logs", exportRequest()),
-        send(ingestion + "/v1/traces", exportRequest(previous, "application/json", gzipSync('{"resourceSpans":[]}'),
+        send(ingestion + "/v1/traces", exportRequest(previous, "application/json", gzipSync('{"resourceSpans":[{}]}'),
             { "content-encoding": "gzip" })),
         send(browser, { headers: access(valid) })
     ]);
@@ -204,7 +245,7 @@ test("both active exporter keys reach the same container, private OTLP auth surv
         assert.equal(request.headers.get("authorization"), "Bearer persistent");
         assert.equal(request.headers.has("x-otlp-api-key"), false);
     }
-    assert.deepEqual(await backend.find(r => r.url.endsWith("/v1/traces")).json(), { resourceSpans: [] });
+    assert.deepEqual(await backend.find(r => r.url.endsWith("/v1/traces")).json(), { resourceSpans: [{}] });
     container.running = false;
     assert.equal((await send(browser, { headers: access(valid) })).status, 200);
     assert.equal(starts.length, 2);

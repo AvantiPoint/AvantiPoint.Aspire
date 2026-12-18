@@ -12,6 +12,8 @@ public class DashboardTestDiagnosticsTests
             ["GET access 200", "GET workers 403\nsecret", "POST exports 403", "GET /accounts/secret 404"]);
         Assert.Equal("aspire deploy failed (exit 1). forbidden, GET access 200, POST exports 403", failure.Message);
         Assert.Equal("unclassified", DashboardTestDiagnostics.Describe("arbitrary", "secret", []));
+        Assert.Equal("POST exports 400 code=123 preflight", DashboardTestDiagnostics.Describe("", "",
+            ["POST exports 400 code=123 preflight", "GET workers 403 code=123 secret", "GET workers 401 code=token"]));
     }
 
     [Fact]

@@ -14,7 +14,7 @@ internal static class DashboardTestDiagnostics
         ("rollout was reverted", "rollout-reverted"),
         ("rollout has not completed", "rollout-timeout"),
         ("Access settings", "access-policy"),
-        ("identity provider", "identity-provider"),
+        ("provider before deploying", "identity-provider"),
         ("Cloudflare Access", "access"),
         ("Could not verify Dashboard container", "container-readiness"),
         ("Could not verify Dashboard Worker", "worker-readiness"),
@@ -24,6 +24,15 @@ internal static class DashboardTestDiagnostics
         ("HTTP 409", "conflict"),
         ("HTTP 429", "rate-limited"),
         ("authentication error", "authentication"),
+        ("wrangler delete", "wrangler-delete"),
+        ("KV namespace", "kv-lookup"),
+        ("asset namespace", "asset-cleanup"),
+        ("does not exist", "missing-resource"),
+        ("not found", "not-found"),
+        ("invalid Dashboard API response", "invalid-response"),
+        ("cannot verify", "verification"),
+        ("refusing to", "refused"),
+        ("failed to delete", "delete-failed"),
         ("permission denied", "permission-denied"),
         ("failed to solve", "docker-build"),
         ("failed to push", "image-push"),
@@ -37,7 +46,7 @@ internal static class DashboardTestDiagnostics
         var labels = Markers.Where(m => stdout.Contains(m.Marker, StringComparison.OrdinalIgnoreCase)
             || stderr.Contains(m.Marker, StringComparison.OrdinalIgnoreCase)).Select(m => m.Category);
         var requests = events.Where(line => Regex.IsMatch(line,
-            @"\A(?:GET|POST|PUT|PATCH|DELETE) (?:access|providers|organization|workers|containers|rollouts|exports|registry|verify|other) [1-5][0-9]{2}\z"));
+            @"\A(?:GET|POST|PUT|PATCH|DELETE) (?:access|providers|organization|workers|containers|rollouts|exports|registry|verify|other) [1-5][0-9]{2}(?: code=[0-9]{1,10})?(?: (?:preflight|timeout|timed out|dataset|header|url|invalid|permission|authentication|validation|destination|limit|unsupported|forbidden|failed to connect))*\z"));
         return string.Join(", ", labels.Concat(requests.TakeLast(8)).DefaultIfEmpty("unclassified"));
     }
 

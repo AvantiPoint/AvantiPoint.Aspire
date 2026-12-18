@@ -301,8 +301,19 @@ export class DashboardContainer extends DurableObject {
     async #ingest(request, url) {
         const body = await readExport(request, Number(this.env.OTLP_MAX_BYTES ?? 4194304));
         if (body instanceof Response) return body;
-        await this.#ensureReady();
         const contentType = request.headers.get("content-type").split(";")[0].toLowerCase();
+        // Cloudflare validates destinations with an empty OTLP export. Avoid a VM
+        // cold start for this no-op only. Match the entire envelope so duplicate
+        // keys or additional records can never be discarded by JSON parsing.
+        if (contentType === "application/json" && body.byteLength <= 1024) {
+            const probe = /^[ \t\r\n]*\{[ \t\r\n]*"(resourceLogs|resourceSpans)"[ \t\r\n]*:[ \t\r\n]*\[[ \t\r\n]*\][ \t\r\n]*\}[ \t\r\n]*$/
+                .exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(body));
+            if ((url.pathname === "/v1/logs" && probe?.[1] === "resourceLogs") ||
+                (url.pathname === "/v1/traces" && probe?.[1] === "resourceSpans")) {
+                return Response.json({}, { headers: { "cache-control": "no-store" } });
+            }
+        }
+        await this.#ensureReady();
         const response = await this.ctx.container.getTcpPort(18890).fetch("http://container" + url.pathname, {
             method: "POST", redirect: "manual", body,
             headers: { "content-type": contentType, "x-otlp-api-key": this.key }

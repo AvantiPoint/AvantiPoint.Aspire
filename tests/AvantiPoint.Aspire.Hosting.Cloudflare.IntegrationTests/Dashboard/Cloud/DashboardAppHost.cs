@@ -125,8 +125,33 @@ internal sealed class DashboardAppHost : IDisposable
                         {
                             try
                             {
+                                var detail = "";
+                                if (!response.IsSuccessStatusCode && request.RequestUri.Host == "api.cloudflare.com")
+                                {
+                                    try
+                                    {
+                                        using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+                                        if (json.RootElement.TryGetProperty("errors", out var errors) &&
+                                            errors.ValueKind == System.Text.Json.JsonValueKind.Array && errors.GetArrayLength() > 0)
+                                        {
+                                            var first = errors[0];
+                                            if (first.TryGetProperty("code", out var code) && code.ValueKind == System.Text.Json.JsonValueKind.Number &&
+                                                code.TryGetInt32(out var value) && value > 0)
+                                                detail = $" code={value}";
+                                            if (first.TryGetProperty("message", out var message) && message.ValueKind == System.Text.Json.JsonValueKind.String)
+                                            {
+                                                // Never log a server message. It may include the supplied authentication header.
+                                                var text = message.GetString()!;
+                                                foreach (var marker in new[] { "preflight", "timeout", "timed out", "dataset", "header", "url", "invalid", "permission", "authentication", "validation", "destination", "limit", "unsupported", "forbidden", "failed to connect" })
+                                                    if (text.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                                                        detail += " " + marker;
+                                            }
+                                        }
+                                    }
+                                    catch (System.Text.Json.JsonException) { }
+                                }
                                 lock (Gate)
-                                    File.AppendAllText(file, $"{request.Method.Method} {category} {(int)response.StatusCode}\n");
+                                    File.AppendAllText(file, $"{request.Method.Method} {category} {(int)response.StatusCode}{detail}\n");
                             }
                             catch (IOException) { }
                             catch (UnauthorizedAccessException) { }
