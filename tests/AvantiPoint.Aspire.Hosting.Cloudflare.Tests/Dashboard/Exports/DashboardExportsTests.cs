@@ -14,7 +14,7 @@ public class DashboardExportsTests : IDisposable
     public DashboardExportsTests()
     {
         _http = new HttpClient(_handler) { BaseAddress = new Uri("https://api.cloudflare.com/") };
-        _exports = new DashboardExports(new DashboardApiClient(_http, "deployment-token"));
+        _exports = new DashboardExports(new DashboardApiClient(_http, "deployment-token"), _http);
     }
 
     public void Dispose() => _http.Dispose();
@@ -31,6 +31,18 @@ public class DashboardExportsTests : IDisposable
         WorkerDirectories = directory is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["app"] = directory },
     };
 
+    [Theory]
+    [InlineData(200)]
+    [InlineData(302)]
+    [InlineData(403)]
+    public async Task Refuses_to_attach_or_send_credentials_to_an_unverified_receiver(int status)
+    {
+        _handler.AnonymousStatus = (System.Net.HttpStatusCode)status;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _exports.EnsureAsync(Deployment(), TestContext.Current.CancellationToken));
+        Assert.Empty(_handler.Destinations);
+        Assert.Equal(0, _handler.AuthenticatedProbes);
+    }
+
     [Fact]
     public async Task Reconcile_merges_settings_rotates_bearer_and_cleans_up_only_owned_destinations()
     {
@@ -38,6 +50,7 @@ public class DashboardExportsTests : IDisposable
         var deployment = Deployment();
         await _exports.EnsureAsync(deployment, ct);
         Assert.Equal(2, _handler.Destinations.Count);
+        Assert.Equal(2, _handler.AuthenticatedProbes);
         var settings = _handler.Worker["observability"]!;
         foreach (var signal in new[] { "logs", "traces" })
         {

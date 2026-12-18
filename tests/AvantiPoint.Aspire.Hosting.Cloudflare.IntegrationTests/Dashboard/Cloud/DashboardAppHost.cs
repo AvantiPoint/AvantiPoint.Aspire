@@ -110,6 +110,7 @@ internal sealed class DashboardAppHost : IDisposable
                         var path = request.RequestUri!.AbsolutePath;
                         var category = path switch
                         {
+                            "/v1/logs" or "/v1/traces" => "receiver",
                             _ when path.Contains("/identity_providers") => "providers",
                             _ when path.Contains("/organizations") => "organization",
                             _ when path.Contains("/access/") => "access",
@@ -138,7 +139,8 @@ internal sealed class DashboardAppHost : IDisposable
                                             if (first.TryGetProperty("code", out var code) && code.ValueKind == System.Text.Json.JsonValueKind.Number &&
                                                 code.TryGetInt32(out var value) && value > 0)
                                                 detail = $" code={value}";
-                                            if (first.TryGetProperty("message", out var message) && message.ValueKind == System.Text.Json.JsonValueKind.String)
+                                            foreach (var field in new[] { "message", "detail" })
+                                            if (first.TryGetProperty(field, out var message) && message.ValueKind == System.Text.Json.JsonValueKind.String)
                                             {
                                                 // Never log a server message. It may include the supplied authentication header.
                                                 var text = message.GetString()!;

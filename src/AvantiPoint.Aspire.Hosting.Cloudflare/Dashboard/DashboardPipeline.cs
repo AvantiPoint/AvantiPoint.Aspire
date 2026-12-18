@@ -77,7 +77,7 @@ internal static class DashboardPipeline
     {
         var step = context.Step;
         using var http = Http(step);
-        var exports = new DashboardExports(new DashboardApiClient(http, context.ApiToken));
+        var exports = new DashboardExports(new DashboardApiClient(http, context.ApiToken), http);
         if (plan.ExportWorkerTelemetry)
             await exports.EnsureAsync(plan, step.CancellationToken).ConfigureAwait(false);
         else if (plan.WorkerNames.Count > 0)
@@ -103,7 +103,7 @@ internal static class DashboardPipeline
         await workers.CheckOwnershipAsync(plan.WorkerName, ct).ConfigureAwait(false);
         await workers.CheckOwnershipAsync(plan.IngestionWorkerName, ct).ConfigureAwait(false);
         if (plan.WorkerNames.Count > 0)
-            await new DashboardExports(api).DeleteAsync(plan, ct).ConfigureAwait(false);
+            await new DashboardExports(api, http).DeleteAsync(plan, ct).ConfigureAwait(false);
         await workers.DeleteAsync(plan.IngestionWorkerName, false, ct).ConfigureAwait(false);
         await workers.DeleteAsync(plan.WorkerName, true, ct).ConfigureAwait(false);
         // Last so a failed deletion can never leave a publicly exposed application.

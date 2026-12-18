@@ -18,6 +18,8 @@ internal sealed class ObservabilityHandler : HttpMessageHandler
                            "traces":{"enabled":false,"persist":false}}
         }
         """)!.AsObject();
+    public HttpStatusCode AnonymousStatus { get; set; } = HttpStatusCode.Unauthorized;
+    public int AuthenticatedProbes { get; private set; }
     public bool FailCreateTrace { get; set; }
     public bool WorkerDeleted { get; set; }
 
@@ -27,6 +29,16 @@ internal sealed class ObservabilityHandler : HttpMessageHandler
         var url = request.RequestUri!;
         var path = url.AbsolutePath;
         var body = request.Content is null ? null : await request.Content.ReadFromJsonAsync<JsonObject>(cancellationToken);
+        if (url.Host == "test-otlp.example.com")
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("application/json", request.Content!.Headers.ContentType!.MediaType);
+            Assert.Empty(body![path == "/v1/logs" ? "resourceLogs" : "resourceSpans"]!.AsArray());
+            if (request.Headers.Authorization is null) return new HttpResponseMessage(AnonymousStatus);
+            Assert.StartsWith("Bearer ingestion-secret", request.Headers.Authorization.ToString());
+            AuthenticatedProbes++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { }) };
+        }
         Requests.Add($"{request.Method} {path}");
         if (path == collection && request.Method == HttpMethod.Get)
         {
@@ -36,7 +48,7 @@ internal sealed class ObservabilityHandler : HttpMessageHandler
         if (path == collection && request.Method == HttpMethod.Post)
         {
             var name = body!["name"]!.GetValue<string>();
-            Assert.False(body.ContainsKey("skipPreflightCheck"));
+            Assert.True(body["skipPreflightCheck"]!.GetValue<bool>());
             Assert.DoesNotContain(Destinations, d => d["name"]!.GetValue<string>() == name);
             if (FailCreateTrace && name.EndsWith("-traces", StringComparison.Ordinal))
                 return Failure(HttpStatusCode.BadRequest);

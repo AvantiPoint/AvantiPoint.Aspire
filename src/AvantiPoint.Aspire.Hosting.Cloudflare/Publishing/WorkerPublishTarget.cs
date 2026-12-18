@@ -1,5 +1,9 @@
+using System.Net;
+using System.Net.Http.Headers;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Cli;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
@@ -32,12 +36,37 @@ internal sealed class WorkerPublishTarget(ILogger<WorkerPublishTarget> logger, I
     public async Task DestroyAsync(CloudflareDeployContext context, IResource resource, CancellationToken cancellationToken)
     {
         var worker = (CloudflareWorkerResource)resource;
-        await wrangler.RunAsync(
-            ["delete", "--force"],
-            workingDirectory: worker.WorkerDirectory,
-            apiToken: context.ApiToken,
-            accountId: context.AccountId,
-            logger: logger,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await wrangler.RunAsync(
+                ["delete", "--force"],
+                workingDirectory: worker.WorkerDirectory,
+                apiToken: context.ApiToken,
+                accountId: context.AccountId,
+                logger: logger,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException) when (context.Environment.DashboardOptions.Enabled)
+        {
+            // Wrangler also checks for legacy Workers Sites KV namespaces after deleting
+            // a plain script. A token without KV access can therefore fail after success.
+            // Never suppress a failed deletion unless the exact script is absent.
+            cancellationToken.ThrowIfCancellationRequested();
+            var config = WorkerScriptName.LoadConfiguration(worker.WorkerDirectory);
+            if (config?["name"]?.GetValue<string>() is not { } name ||
+                config.ContainsKey("site") || config.ContainsKey("pages_build_output_dir") ||
+                config.ContainsKey("containers") || config.ContainsKey("dispatch_namespace") ||
+                (config["account_id"] is { } account && account.ToString() != context.AccountId))
+                throw;
+
+            using var http = context.Services.GetRequiredService<IHttpClientFactory>().CreateClient("CloudflareDashboard");
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"accounts/{Uri.EscapeDataString(context.AccountId)}/workers/scripts/{name}/settings");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", context.ApiToken);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.NotFound)
+                throw;
+            logger.LogInformation("Verified removal of Worker '{Worker}' after Wrangler reported a cleanup error.", name);
+        }
     }
 }

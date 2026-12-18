@@ -11,7 +11,7 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Exports;
 /// Cloudflare exports Worker telemetry as OTLP/HTTP JSON. Each signal needs its own
 /// account destination. Keep the authorization header in the control plane only.
 /// </summary>
-internal sealed class DashboardExports(DashboardApiClient api)
+internal sealed class DashboardExports(DashboardApiClient api, HttpClient receiver)
 {
     private static readonly string[] Signals = ["logs", "traces"];
 
@@ -60,6 +60,7 @@ internal sealed class DashboardExports(DashboardApiClient api)
             var name = $"{prefix}-{signal}";
             var url = new Uri(deployment.IngestionEndpoint, $"/v1/{signal}").AbsoluteUri;
             var headers = new Dictionary<string, string> { ["Authorization"] = $"Bearer {deployment.TelemetryToken}" };
+            await VerifyReceiverAsync(url, signal, deployment.TelemetryToken, ct).ConfigureAwait(false);
             if (destinations.TryGetValue(signal, out var slug))
             {
                 // The API masks existing headers. Replace rather than compare them, so
@@ -72,11 +73,12 @@ internal sealed class DashboardExports(DashboardApiClient api)
             }
             else
             {
-                // Leave Cloudflare's OTLP preflight enabled. A failed HTTPS or auth check
-                // must stop deployment before attaching this destination to any script.
+                // The publisher just verified both anonymous denial and authenticated delivery.
+                // Avoid a second, control-plane probe against a freshly deployed Worker.
                 await api.SendAsync(HttpMethod.Post, path, new
                 {
                     name,
+                    skipPreflightCheck = true,
                     enabled = true,
                     configuration = new { type = "logpush", url, headers, logpushDataset = $"opentelemetry-{signal}" },
                 }, ct).ConfigureAwait(false);
@@ -95,6 +97,42 @@ internal sealed class DashboardExports(DashboardApiClient api)
         {
             if (!wanted.Values.Any(signals => signals.Contains(signal)))
                 await api.SendAsync(HttpMethod.Delete, $"{path}/{slug}", null, ct, allowNotFound: true).ConfigureAwait(false);
+        }
+    }
+
+    private async Task VerifyReceiverAsync(string url, string signal, string token, CancellationToken ct)
+    {
+        // Use the redirect-disabled client without the Cloudflare management authorization.
+        // Passing an anonymous challenge first avoids sending credentials to an unready route.
+        var payload = signal == "logs" ? """{"resourceLogs":[]}""" : """{"resourceSpans":[]}""";
+        foreach (var authenticated in new[] { false, true })
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                };
+                if (authenticated)
+                    request.Headers.Authorization = new("Bearer", token);
+                try
+                {
+                    using var response = await receiver.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                    var status = (int)response.StatusCode;
+                    if (!authenticated && status == 401)
+                        break;
+                    if (authenticated && status == 200 && response.Content.Headers.ContentType?.MediaType == "application/json")
+                    {
+                        await response.Content.LoadIntoBufferAsync(1024, ct).ConfigureAwait(false);
+                        if ((await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).Trim() == "{}")
+                            break;
+                    }
+                    if (attempt >= 5 || status is not (404 or 429 or >= 500))
+                        throw new InvalidOperationException($"Dashboard OTLP {signal} preflight failed (HTTP {status}). Check routing and the ingestion key.");
+                }
+                catch (HttpRequestException) when (attempt < 5) { }
+                await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct).ConfigureAwait(false);
+            }
         }
     }
 
