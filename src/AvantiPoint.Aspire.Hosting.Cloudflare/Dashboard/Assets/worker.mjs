@@ -186,14 +186,17 @@ async function readExport(request, limit) {
 
 // Fan-out is independent and best effort. The backend never receives Dashboard credentials.
 async function forward(env, path, contentType, body) {
-    const target = new URL(env.FORWARD_URL);
+    // A service binding routes directly to the named Worker. Never fall back
+    // to an external fetch when the binding is unavailable or fails.
+    const target = new URL(env.FORWARD ? "https://otlp.internal" : env.FORWARD_URL);
     if (target.protocol !== "https:" || target.username || target.password || target.search || target.hash ||
         [env.DASHBOARD_HOST, env.OTLP_HOST].includes(target.hostname)) throw new Error("Invalid telemetry backend");
     target.pathname = target.pathname.replace(/\/$/, "") + path;
     const headers = new Headers({ "content-type": contentType });
     if (env.FORWARD_AUTHORIZATION) headers.set("authorization", env.FORWARD_AUTHORIZATION);
-    const result = await fetch(target, { method: "POST", headers, body, redirect: "manual",
+    const request = new Request(target, { method: "POST", headers, body, redirect: "manual",
         signal: AbortSignal.timeout(10000) });
+    const result = env.FORWARD ? await env.FORWARD.fetch(request) : await fetch(request);
     await result.body?.cancel();
     if (!result.ok) throw new Error("Telemetry backend failed");
 }
@@ -308,7 +311,7 @@ export class DashboardContainer extends DurableObject {
             await response.body?.cancel();
             return error([400, 413, 415, 429].includes(response.status) ? response.status : 503);
         }
-        if (this.env.FORWARD_URL) {
+        if (this.env.FORWARD_URL || this.env.FORWARD) {
             // Bound retained request buffers if the optional backend is slow or unavailable.
             if (this.forwarding < 2) {
                 this.forwarding++;

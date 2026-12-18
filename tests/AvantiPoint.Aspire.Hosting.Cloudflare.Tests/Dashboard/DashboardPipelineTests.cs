@@ -58,6 +58,12 @@ public class DashboardPipelineTests
         cf.WithDashboard(o => o.EnvironmentName = "production");
         var next = await DashboardPlanner.CreateAsync(cf.Resource, context, Account, client);
         Assert.NotEqual(first.WorkerName, next.WorkerName);
+        cf.WithDashboard(o => o.ForwardWorker = next.WorkerName);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DashboardPlanner.CreateAsync(cf.Resource, context, Account, client));
+        cf.WithDashboard(o => o.ForwardWorker = "collector");
+        cf.WithDashboard(o => o.ForwardUrl = "https://collector.example.org");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DashboardPlanner.CreateAsync(cf.Resource, context, Account, client));
+        cf.WithDashboard(o => o.ForwardUrl = null);
         cf.WithDashboard(o =>
         {
             o.TelemetryEnabled = false;
@@ -91,6 +97,8 @@ public class DashboardPipelineTests
             var file = Path.Combine(plan.Directory, "wrangler.jsonc");
             using var initial = JsonDocument.Parse(await File.ReadAllTextAsync(file, ct));
             Assert.False(initial.RootElement.GetProperty("vars").TryGetProperty("ACCESS_EMAILS", out _));
+            Assert.False(initial.RootElement.TryGetProperty("services", out _));
+            options.ForwardWorker = "collector";
             var binding = new DashboardAccessBinding("app", "https://team.cloudflareaccess.com", "aud", []);
             Assert.Equal("[\"*\"]", DashboardCredentials.AccessEmails(binding, options.AccessMode));
             Assert.Equal("[]", DashboardCredentials.AccessEmails(binding, CloudflareDashboardAccessMode.ExplicitUsers));
@@ -102,6 +110,9 @@ public class DashboardPipelineTests
             var root = active.RootElement;
             Assert.Equal("aspire-probe", root.GetProperty("vars").GetProperty("CF_DASHBOARD_OWNER").GetString());
             Assert.DoesNotContain("private-user@example.org", config);
+            var service = Assert.Single(root.GetProperty("services").EnumerateArray());
+            Assert.Equal("FORWARD", service.GetProperty("binding").GetString());
+            Assert.Equal("collector", service.GetProperty("service").GetString());
             Assert.False(root.GetProperty("preview_urls").GetBoolean());
             Assert.Single(root.GetProperty("triggers").GetProperty("crons").EnumerateArray());
             Assert.Equal(1, root.GetProperty("containers")[0].GetProperty("max_instances").GetInt32());

@@ -8,13 +8,13 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Deployment;
 /// <summary>Removes only managed registry tags attributable to the owned Worker's versions.</summary>
 internal sealed class DashboardImages(DashboardApiClient client, IWranglerCli wrangler, CloudflareDeployContext context)
 {
-    public async Task RemoveAsync(string workerName, CancellationToken ct)
+    public async Task RemoveAsync(string workerName, string repositoryName, CancellationToken ct)
     {
         var account = $"accounts/{Uri.EscapeDataString(context.AccountId)}";
         var images = await RunAsync(["containers", "images", "list", "--json"], ct).ConfigureAwait(false);
         using var document = JsonDocument.Parse(images.StandardOutput);
         var tags = document.RootElement.EnumerateArray()
-            .Where(item => item.GetProperty("name").GetString() == workerName)
+            .Where(item => item.GetProperty("name").GetString() == repositoryName)
             .SelectMany(item => item.GetProperty("tags").EnumerateArray())
             .Select(tag => tag.GetString())
             .OfType<string>()
@@ -58,7 +58,7 @@ internal sealed class DashboardImages(DashboardApiClient client, IWranglerCli wr
         // Preserve a repository that has been reused by any other application. A
         // digest reference can point to the same layers as a tag without naming it.
         var apps = await client.SendAsync(HttpMethod.Get, $"{account}/containers/applications", null, ct).ConfigureAwait(false);
-        var repository = $"registry.cloudflare.com/{context.AccountId}/{workerName}";
+        var repository = $"registry.cloudflare.com/{context.AccountId}/{repositoryName}";
         if (apps.EnumerateArray().Any(app =>
             app.TryGetProperty("configuration", out var config) && config.TryGetProperty("image", out var image) &&
             image.GetString() is { } reference && (reference.StartsWith(repository + ":", StringComparison.Ordinal) ||
@@ -69,7 +69,7 @@ internal sealed class DashboardImages(DashboardApiClient client, IWranglerCli wr
 
         foreach (var tag in owned)
         {
-            await RunAsync(["containers", "images", "delete", $"{workerName}:{tag}", "--skip-confirmation"], ct).ConfigureAwait(false);
+            await RunAsync(["containers", "images", "delete", $"{repositoryName}:{tag}", "--skip-confirmation"], ct).ConfigureAwait(false);
         }
     }
 
@@ -82,7 +82,7 @@ internal sealed class DashboardImages(DashboardApiClient client, IWranglerCli wr
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new InvalidOperationException("Could not reconcile Dashboard image tags. Check Wrangler and Workers Containers Write permission, then retry destroy.");
+            throw new InvalidOperationException("Could not reconcile container image tags. Check Wrangler and Workers Containers Write permission, then retry destroy.");
         }
     }
 }

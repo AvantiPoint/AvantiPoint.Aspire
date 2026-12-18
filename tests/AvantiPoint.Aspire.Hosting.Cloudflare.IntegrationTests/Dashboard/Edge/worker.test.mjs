@@ -155,6 +155,21 @@ test("ingestion limits, authentication and signal routing are independent of the
     assert.equal(starts.length, 0);
 });
 
+test("a pre-existing collector binding gets only accepted signals and its own auth", async () => {
+    const deliveries = [];
+    const { send, pending } = fixture({
+        FORWARD: { fetch: async request => { deliveries.push(request); return new Response(); } },
+        FORWARD_AUTHORIZATION: "Bearer collector"
+    });
+    assert.equal((await send(ingestion + "/v1/logs", exportRequest("wrong"))).status, 401);
+    assert.equal((await send(ingestion + "/v1/logs", exportRequest())).status, 200);
+    await Promise.all(pending);
+    assert.equal(deliveries.length, 1);
+    assert.equal(new URL(deliveries[0].url).pathname, "/v1/logs");
+    assert.equal(deliveries[0].headers.get("authorization"), "Bearer collector");
+    assert.equal(deliveries[0].headers.has("x-otlp-api-key"), false);
+});
+
 test("both active exporter keys reach the same container, private OTLP auth survives DO eviction and backend uses independent auth", async () => {
     const { send, env, starts, calls, reopen, pending, container } = fixture({
         FORWARD_URL: "https://backend.example.com/otlp", FORWARD_AUTHORIZATION: "Bearer persistent"

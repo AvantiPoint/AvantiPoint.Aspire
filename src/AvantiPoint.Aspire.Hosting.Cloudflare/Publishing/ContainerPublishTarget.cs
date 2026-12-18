@@ -4,6 +4,7 @@ using Aspire.Hosting.Dotnet;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Api;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Cli;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Deployment;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Telemetry;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing.Generators;
 using Microsoft.Extensions.Configuration;
@@ -103,11 +104,7 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
             annotation.AllowsDashboardRestart, dashboard?.CommandToken);
         using var http = context.Services.GetRequiredService<IHttpClientFactory>().CreateClient("CloudflareDashboard");
         var management = new DashboardApiClient(http, context.ApiToken);
-        var host = context.Services.GetRequiredService<IHostEnvironment>();
-        var options = annotation.Environment.DashboardOptions;
-        var ownership = new ContainerSecretOwnership(context.AccountId, annotation.WorkerName,
-            dashboard?.ApplicationName ?? options.ApplicationName ?? context.Services.GetService<IConfiguration>()?["AppHost:DashboardApplicationName"] ?? host.ApplicationName,
-            dashboard?.EnvironmentName ?? options.EnvironmentName ?? $"{annotation.Environment.Name}-{host.EnvironmentName}");
+        var ownership = GetOwnership(context, annotation);
         secrets = await ownership.PrepareAsync(management, secrets, cancellationToken).ConfigureAwait(false);
         if (secrets.Count != 0)
         {
@@ -146,6 +143,20 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
     public async Task DestroyAsync(CloudflareDeployContext context, IResource resource, CancellationToken cancellationToken)
     {
         var annotation = GetAnnotation(resource);
+        var options = annotation.Environment.DashboardOptions;
+        // A standalone destroy does not run publish and therefore has no generated binding names.
+        // Require the server-side marker whenever automatic enrollment may have occurred.
+        if (annotation.UsesDashboardTelemetry || annotation.AllowsDashboardRestart ||
+            (annotation.PublishedBindingNames is null && options.Enabled &&
+                (options.AllowRestart || (options.TelemetryEnabled && options.AutomaticTelemetry))))
+        {
+            using var http = context.Services.GetRequiredService<IHttpClientFactory>().CreateClient("CloudflareDashboard");
+            var management = new DashboardApiClient(http, context.ApiToken);
+            var cleanup = new ApplicationContainerCleanup(management, wrangler, context);
+            await cleanup.DeleteAsync(annotation, GetOwnership(context, annotation), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         await wrangler.RunAsync(
             ["delete", "--name", annotation.WorkerName],
             workingDirectory: annotation.WorkingDirectory,
@@ -153,6 +164,16 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
             accountId: context.AccountId,
             logger: logger,
             cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static ContainerSecretOwnership GetOwnership(CloudflareDeployContext context, CloudflareContainerAnnotation annotation)
+    {
+        var host = context.Services.GetRequiredService<IHostEnvironment>();
+        var options = annotation.Environment.DashboardOptions;
+        var dashboard = annotation.Environment.Dashboard;
+        return new ContainerSecretOwnership(context.AccountId, annotation.WorkerName,
+            dashboard?.ApplicationName ?? options.ApplicationName ?? context.Services.GetService<IConfiguration>()?["AppHost:DashboardApplicationName"] ?? host.ApplicationName,
+            dashboard?.EnvironmentName ?? options.EnvironmentName ?? $"{annotation.Environment.Name}-{host.EnvironmentName}");
     }
 
     private static CloudflareContainerAnnotation GetAnnotation(IResource resource)

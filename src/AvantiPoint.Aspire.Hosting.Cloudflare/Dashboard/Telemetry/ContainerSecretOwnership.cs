@@ -16,6 +16,21 @@ internal sealed class ContainerSecretOwnership(string accountId, string workerNa
         SHA256.HashData(Encoding.UTF8.GetBytes($"{accountId}\n{workerName}\n{application}\n{environment}")))[..32];
     private readonly List<string> _obsolete = [];
 
+    internal bool OwnsBindings(JsonElement bindings)
+    {
+        var found = false;
+        foreach (var binding in bindings.EnumerateArray())
+        {
+            if (!binding.TryGetProperty("name", out var key) || key.GetString() is not { } name ||
+                !name.StartsWith("ASPIRE_CF_OWNER_", StringComparison.Ordinal))
+                continue;
+            if (found || name != _marker || !binding.TryGetProperty("type", out var type) || type.GetString() != "secret_text")
+                return false;
+            found = true;
+        }
+        return found;
+    }
+
     public async Task<IReadOnlyDictionary<string, string>> PrepareAsync(
         DashboardApiClient client, IReadOnlyDictionary<string, string> next, CancellationToken ct)
     {

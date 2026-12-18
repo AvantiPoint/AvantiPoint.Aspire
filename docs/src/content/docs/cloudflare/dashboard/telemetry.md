@@ -54,6 +54,18 @@ Use distinct, single-line values for the deployment token, read token, restart k
 
 To send a second copy to another OTLP/HTTP backend, set `ForwardUrl` to the HTTPS collector base URL. The integration appends each signal path. Set `CLOUDFLARE_DASHBOARD_FORWARD_AUTHORIZATION` to the collector's complete authorization header value if required. Do not use credentials in the URL, query parameters, fragments or either Dashboard hostname.
 
+For an existing collector Worker on the same account, configure `ForwardWorker` with its deployed name. The Dashboard Worker sends accepted batches over a private [service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/) to the collector's `fetch` handler. No public collector hostname is necessary. Configure only one of `ForwardWorker` and `ForwardUrl`. Keep the collector outside this deployment and disable exports from the collector to this Dashboard to avoid recursion. Ensure it accepts OTLP/HTTP on the three signal paths. The same optional forwarding authorization header applies to both transports.
+
+```csharp
+cloudflare.WithDashboard(options => options.ForwardWorker = "telemetry-collector");
+```
+
+```typescript
+await cloudflare.configureDashboard(async options => {
+    await options.forwardWorker.set('telemetry-collector');
+});
+```
+
 Forwarding is best effort after successful Dashboard ingestion. A forwarding failure can leave a record visible only in the Dashboard. For durable delivery requirements, use a collector with its own queue and retention policy. Review which data can leave the Cloudflare account before enabling forwarding.
 
 ### Default limits

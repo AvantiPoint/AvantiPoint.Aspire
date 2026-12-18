@@ -5,6 +5,28 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Tests;
 
 public class CliRunnerTests
 {
+    [Theory]
+    [InlineData("npm.cmd", false)]
+    [InlineData("dotnet", false)]
+    [InlineData("wrangler", true)]
+    public void Child_processes_receive_only_their_own_credentials(string command, bool deploy)
+    {
+        var environment = new Dictionary<string, string?>
+        {
+            ["CLOUDFLARE_DASHBOARD_READ_TOKEN"] = "reader",
+            ["cloudflare_dashboard_otlp_key"] = "ingest",
+            ["CLOUDFLARE_DASHBOARD_FORWARD_AUTHORIZATION"] = "collector",
+            ["CLOUDFLARE_DASHBOARD_COMMAND_TOKEN"] = "signing-key",
+            ["Parameters__cloudflare-api-token"] = "parameter",
+            ["CLOUDFLARE_API_TOKEN"] = "deployer",
+            ["NUGET_PACKAGES"] = "packages"
+        };
+        CliRunner.FilterInheritedCredentials(environment, command);
+        Assert.Equal(deploy, environment.ContainsKey("CLOUDFLARE_API_TOKEN"));
+        Assert.Equal("packages", environment["NUGET_PACKAGES"]);
+        Assert.All(environment.Values, value => Assert.True(value == "packages" || value == "deployer"));
+    }
+
     [Fact]
     public async Task Cancellation_Does_Not_Leave_The_Command_Running()
     {

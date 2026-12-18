@@ -60,6 +60,8 @@ internal static class DashboardArtifacts
             ["Dashboard__Frontend__MaxConsoleLogCount"] = Number(options.MaxConsoleLogCount)
         };
         var config = Worker(plan.WorkerName, options.Domain);
+        if (options.ForwardWorker is { } collector && plan.TelemetryEnabled)
+            config["services"] = new[] { new { binding = "FORWARD", service = collector } };
         config["vars"] = new
         {
             CF_DASHBOARD_OWNER = plan.WorkerName,

@@ -28,7 +28,7 @@ internal sealed class DashboardWorkerDeployer(
         var customDomain = await CheckConfigAsync(workerName, directory, hasContainer, ct).ConfigureAwait(false);
         if (hasContainer)
         {
-            await ReadOwnedContainerAsync(workerName, existing, ct).ConfigureAwait(false);
+            await Container(workerName).ReadAsync(existing, ct).ConfigureAwait(false);
         }
 
         // Wrangler deploy uploads the secrets and script together. Wrangler builds and rolls
@@ -49,7 +49,7 @@ internal sealed class DashboardWorkerDeployer(
                 }
             }
 
-            await WaitForContainerAsync(workerName, bindings, present: true, ct).ConfigureAwait(false);
+            await WaitForContainerAsync(workerName, bindings, ct).ConfigureAwait(false);
         }
         await ConfigureRoutesAsync(workerName, customDomain, ct).ConfigureAwait(false);
         logger.LogInformation("Deployed Dashboard Worker {Worker}.", workerName);
@@ -66,22 +66,11 @@ internal sealed class DashboardWorkerDeployer(
 
         if (hasContainer)
         {
-            var app = await ReadOwnedContainerAsync(workerName, bindings, ct).ConfigureAwait(false);
-            if (app.ValueKind != JsonValueKind.Undefined)
-            {
-                var id = Text(app, "id");
-                if (!Guid.TryParse(id, out _))
-                {
-                    throw new InvalidOperationException("Cloudflare returned an invalid Dashboard container application ID.");
-                }
-                await client.SendAsync(HttpMethod.Delete, $"{Account}/containers/applications/{id}", null, ct,
-                    allowNotFound: true).ConfigureAwait(false);
-                await WaitForContainerAsync(workerName, bindings, present: false, ct).ConfigureAwait(false);
-            }
+            await Container(workerName).RemoveAsync(bindings, ct).ConfigureAwait(false);
 
             // Keep the Worker and its version history until registry cleanup succeeds so
             // an interrupted destroy can retry without losing proof of image ownership.
-            await new DashboardImages(client, wrangler, context).RemoveAsync(workerName, ct).ConfigureAwait(false);
+            await new DashboardImages(client, wrangler, context).RemoveAsync(workerName, workerName, ct).ConfigureAwait(false);
         }
         if ((await ReadOwnedWorkerAsync(workerName, ct).ConfigureAwait(false)).ValueKind != JsonValueKind.Undefined)
         {
@@ -211,32 +200,8 @@ internal sealed class DashboardWorkerDeployer(
         return bindings;
     }
 
-    private async Task<JsonElement> ReadOwnedContainerAsync(string name, JsonElement bindings, CancellationToken ct)
-    {
-        var applications = await client.SendAsync(HttpMethod.Get, $"{Account}/containers/applications?name={name}", null, ct).ConfigureAwait(false);
-        var application = applications.EnumerateArray().SingleOrDefault(a => Text(a, "name") == name);
-        if (application.ValueKind == JsonValueKind.Undefined)
-        {
-            return default;
-        }
-        var doBinding = bindings.ValueKind == JsonValueKind.Array
-            ? bindings.EnumerateArray().SingleOrDefault(b => Text(b, "type") == "durable_object_namespace"
-                && Text(b, "name") == "DASHBOARD" && Text(b, "class_name") == "DashboardContainer"
-                && (Text(b, "script_name") is null || Text(b, "script_name") == name)) : default;
-        var id = Text(doBinding, "namespace_id");
-        if (doBinding.ValueKind != JsonValueKind.Undefined && string.IsNullOrEmpty(id))
-        {
-            // Some versions of the script settings API omit the namespace ID.
-            var namespaces = await client.SendAsync(HttpMethod.Get, $"{Account}/workers/durable_objects/namespaces?per_page=1000", null, ct).ConfigureAwait(false);
-            id = Text(namespaces.EnumerateArray().SingleOrDefault(n => Text(n, "script") == name &&
-                Text(n, "class") == "DashboardContainer"), "id");
-        }
-        if (string.IsNullOrEmpty(id) || !application.TryGetProperty("durable_objects", out var linked) || Text(linked, "namespace_id") != id)
-        {
-            throw new InvalidOperationException($"Container '{name}' is not bound to this Dashboard's Durable Object.");
-        }
-        return application;
-    }
+    private OwnedContainerApplication Container(string name) =>
+        new(client, Account, name, name, "DASHBOARD", "DashboardContainer");
 
     private async Task<JsonElement> WaitForWorkerAsync(string name, bool present, CancellationToken ct)
     {
@@ -252,14 +217,14 @@ internal sealed class DashboardWorkerDeployer(
         throw new TimeoutException($"Could not verify Dashboard Worker '{name}' after the change. Retry to reconcile.");
     }
 
-    private async Task WaitForContainerAsync(string name, JsonElement bindings, bool present, CancellationToken ct)
+    private async Task WaitForContainerAsync(string name, JsonElement bindings, CancellationToken ct)
     {
         for (var attempt = 0; attempt < 16; attempt++)
         {
-            var app = await ReadOwnedContainerAsync(name, bindings, ct).ConfigureAwait(false);
-            if ((app.ValueKind != JsonValueKind.Undefined) == present)
+            var app = await Container(name).ReadAsync(bindings, ct).ConfigureAwait(false);
+            if (app.ValueKind != JsonValueKind.Undefined)
             {
-                if (present && Text(app, "active_rollout_id") is { Length: > 0 } rollout)
+                if (Text(app, "active_rollout_id") is { Length: > 0 } rollout)
                 {
                     await WaitForRolloutAsync(Text(app, "id"), rollout, ct).ConfigureAwait(false);
                 }

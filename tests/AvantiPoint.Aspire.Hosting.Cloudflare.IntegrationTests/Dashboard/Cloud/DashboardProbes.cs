@@ -83,7 +83,7 @@ internal static class DashboardProbes
         }
     }
 
-    private static async Task EventuallyAsync(Func<Task<bool>> check, string error, CancellationToken ct)
+    internal static async Task EventuallyAsync(Func<Task<bool>> check, string error, CancellationToken ct)
     {
         for (var attempt = 0; attempt < 20; attempt++)
         {

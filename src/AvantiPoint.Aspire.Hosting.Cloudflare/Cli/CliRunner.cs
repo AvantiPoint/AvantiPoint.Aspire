@@ -20,6 +20,21 @@ public sealed class CliResult
 /// </summary>
 public static class CliRunner
 {
+    internal static void FilterInheritedCredentials(IDictionary<string, string?> variables, string executable)
+    {
+        var command = Path.GetFileNameWithoutExtension(executable);
+        var build = command.Equals("npm", StringComparison.OrdinalIgnoreCase) ||
+                    command.Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        foreach (var name in variables.Keys.ToArray())
+        {
+            if (name.StartsWith("CLOUDFLARE_DASHBOARD_", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("Parameters__cloudflare-api-token", StringComparison.OrdinalIgnoreCase) ||
+                (build && (name.Equals("CLOUDFLARE_API_TOKEN", StringComparison.OrdinalIgnoreCase) ||
+                           name.Equals("CF_API_TOKEN", StringComparison.OrdinalIgnoreCase))))
+                variables.Remove(name);
+        }
+    }
+
     public static async Task<CliResult> RunAsync(
         string fileName,
         IReadOnlyList<string> arguments,
@@ -54,6 +69,9 @@ public static class CliRunner
             startInfo.ArgumentList.Add(arg);
         }
 
+        // npm lifecycle hooks, project builds and Wrangler should never inherit
+        // Dashboard credentials. Explicit command-specific inputs are applied last.
+        FilterInheritedCredentials(startInfo.Environment, fileName);
         if (environment is not null)
         {
             foreach (var (key, value) in environment)

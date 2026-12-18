@@ -30,6 +30,7 @@ public class DashboardCloudTests
         var owner = "aspire-" + Hash($"{account}\n{app.Name}\nisolated");
         var ingest = owner + "-otlp";
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var command = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var variables = new Dictionary<string, string>
         {
             ["AVP_FIXTURE_NAME"] = app.Name, ["AVP_FIXTURE_EMAIL"] = email,
@@ -42,9 +43,14 @@ public class DashboardCloudTests
             BaseAddress = new Uri($"https://api.cloudflare.com/client/v4/accounts/{account}/")
         };
         var api = new DashboardApiClient(control, token);
+        var runtime = new DashboardApiClient(control, read);
         var subdomain = (await api.SendAsync(HttpMethod.Get, "workers/subdomain", null, ct)).GetProperty("subdomain").GetString();
         if (subdomain is null || !Regex.IsMatch(subdomain, "^[a-z0-9-]+$"))
             throw new InvalidOperationException("The dedicated test account must have a workers.dev subdomain.");
+        var traffic = new DashboardTraffic(app, subdomain);
+        variables["AVP_FIXTURE_FORWARD_WORKER"] = traffic.Sink;
+        variables["CLOUDFLARE_DASHBOARD_FORWARD_AUTHORIZATION"] = traffic.Authorization;
+        variables["CLOUDFLARE_DASHBOARD_COMMAND_TOKEN"] = command;
         var browser = $"{owner}.{subdomain}.workers.dev";
         var ingestion = $"https://{ingest}.{subdomain}.workers.dev";
         var probe = $"https://{app.Name}.{subdomain}.workers.dev";
@@ -53,27 +59,42 @@ public class DashboardCloudTests
         // Reject any collision *before* entering the cleanup scope. Never destroy an existing deployment.
         await VerifyStateAsync(false, ct);
         await app.VerifyRegistryEmptyAsync(owner, account, token, ct);
+        await app.VerifyRegistryEmptyAsync(traffic.Container, account, token, ct);
         Console.WriteLine($"Isolated Dashboard deployment {owner}, application {app.Name}.");
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
             Timeout = TimeSpan.FromSeconds(60)
         };
+        var attemptedDeployment = false;
         try
         {
+            await traffic.ProvisionAsync(account, token, ct);
             string? accessId = null;
             foreach (var version in new[] { "17.0.0", "17.0.0", "17.0.1" })
             {
                 variables["AVP_FIXTURE_VERSION"] = version;
+                attemptedDeployment = true;
                 var output = await app.AspireAsync("deploy", variables, ct);
-                if (new[] { token, read, key }.Any(value => output.Contains(value, StringComparison.Ordinal)))
+                if (new[] { token, read, key, command, traffic.Authorization }.Any(value => output.Contains(value, StringComparison.Ordinal)))
                     throw new InvalidOperationException("Deployment diagnostics exposed a test credential.");
                 if (!output.Contains($"https://{browser}", StringComparison.Ordinal) || !output.Contains(ingestion, StringComparison.Ordinal))
                     throw new InvalidOperationException("The Aspire deployment did not return the isolated Dashboard and OTLP URLs.");
-                await app.VerifyArtifactsAsync(owner, version, [token, read, key, email], ct);
+                await app.VerifyArtifactsAsync(owner, version, [token, read, key, command, traffic.Authorization, email], ct);
                 var deployedId = await VerifyStateAsync(true, ct);
                 accessId ??= deployedId;
                 Assert.Equal(accessId, deployedId);
-                await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name, key, ct);
+                // A deployment token's visibility does not prove the companion's
+                // separate read credential can discover the application.
+                await DashboardProbes.EventuallyAsync(async () =>
+                {
+                    var deployments = await runtime.SendAsync(HttpMethod.Get, $"workers/scripts/{app.Name}/deployments", null, ct);
+                    var applications = await runtime.SendAsync(HttpMethod.Get,
+                        $"containers/applications?name={traffic.Container}", null, ct);
+                    return deployments.GetProperty("deployments").GetArrayLength() != 0 &&
+                        applications.EnumerateArray().Any(a => a.GetProperty("name").GetString() == traffic.Container);
+                }, "The runtime token could not discover the probe Worker and container.", ct);
+                await traffic.VerifyAsync(http, account, command, ct);
+                await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name + "-synthetic", key, ct);
                 Console.WriteLine($"Verified {version} deployment, access enforcement and authenticated OTLP ingestion.");
                 if (version == "17.0.1" && Environment.GetEnvironmentVariable("AVP_DASHBOARD_INSPECT") == "true")
                 {
@@ -86,7 +107,9 @@ public class DashboardCloudTests
                     for (var sample = 0; sample < 30; sample++)
                     {
                         await Task.Delay(TimeSpan.FromSeconds(30), ct);
-                        await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name, key, ct);
+                        await traffic.RequestAsync(http, ct);
+                        using var response = await http.GetAsync(probe, ct);
+                        response.EnsureSuccessStatusCode();
                     }
                 }
             }
@@ -95,9 +118,18 @@ public class DashboardCloudTests
         {
             // A timeout in deploy must still leave time for isolated cleanup.
             using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            await app.AspireAsync("destroy", variables, cleanup.Token);
+            try
+            {
+                if (attemptedDeployment)
+                    await app.AspireAsync("destroy", variables, cleanup.Token);
+            }
+            finally
+            {
+                await traffic.RemoveAsync(api, cleanup.Token);
+            }
             await VerifyStateAsync(false, cleanup.Token);
             await app.VerifyRegistryEmptyAsync(owner, account, token, cleanup.Token);
+            await app.VerifyRegistryEmptyAsync(traffic.Container, account, token, cleanup.Token);
             Console.WriteLine($"Verified removal of {owner}, its ingestion Worker, Container, Access application, OTLP destinations and {app.Name}.");
         }
 
@@ -107,13 +139,16 @@ public class DashboardCloudTests
             {
                 var expected = deployed ? 1 : 0;
                 var matches = true;
-                foreach (var name in new[] { app.Name, owner, ingest })
+                foreach (var name in new[] { app.Name, owner, ingest, traffic.Worker, traffic.Sink })
                 {
                     var worker = await api.SendAsync(HttpMethod.Get, $"workers/scripts/{name}/settings", null, cancellation, allowNotFound: true);
                     matches &= (worker.ValueKind == JsonValueKind.Object) == deployed;
                 }
-                var containers = await api.SendAsync(HttpMethod.Get, $"containers/applications?name={owner}", null, cancellation);
-                matches &= containers.EnumerateArray().Count(item => item.GetProperty("name").GetString() == owner) == expected;
+                foreach (var name in new[] { owner, traffic.Container })
+                {
+                    var containers = await api.SendAsync(HttpMethod.Get, $"containers/applications?name={name}", null, cancellation);
+                    matches &= containers.EnumerateArray().Count(item => item.GetProperty("name").GetString() == name) == expected;
+                }
 
                 var applications = await FindOwnedAsync("access/apps?per_page=20", 20,
                     item => item.TryGetProperty("domain", out var domain) && domain.GetString() == browser, cancellation);

@@ -63,6 +63,10 @@ internal static class DashboardPlanner
             foreach (var annotation in resource.Annotations.OfType<CloudflareContainerAnnotation>())
                 if (ReferenceEquals(annotation.Environment, environment)) names.Add(annotation.WorkerName);
         }
+        if (options.ForwardWorker is { } destination &&
+            (options.ForwardUrl is not null || !Regex.IsMatch(destination, @"\A[a-z0-9][a-z0-9-]{0,62}\z") ||
+             names.Contains(destination) || destination == worker || destination == worker + "-otlp"))
+            throw new InvalidOperationException("Select one existing collector Worker outside this deployment or a separate OTLP URL.");
         if (names.Contains(worker) || names.Contains(worker + "-otlp"))
             throw new InvalidOperationException("An application Worker name conflicts with the Dashboard.");
         var output = step.Services.GetService<IOptions<PipelineOptions>>()?.Value.OutputPath;

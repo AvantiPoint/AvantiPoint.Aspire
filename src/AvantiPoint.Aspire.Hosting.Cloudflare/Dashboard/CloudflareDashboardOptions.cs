@@ -32,6 +32,8 @@ public sealed class CloudflareDashboardOptions
     public bool ExportWorkerTelemetry { get; set; } = true;
     /// <summary>Optional additional HTTPS OTLP/HTTP destination. Use a separate secret for authentication.</summary>
     public string? ForwardUrl { get; set; }
+    /// <summary>Optional existing same-account collector Worker, invoked over a service binding instead of a public URL.</summary>
+    public string? ForwardWorker { get; set; }
     public int MaxRequestBytes { get; set; } = 4194304;
     public int MaxLogCount { get; set; } = 10000;
     public int MaxTraceCount { get; set; } = 10000;

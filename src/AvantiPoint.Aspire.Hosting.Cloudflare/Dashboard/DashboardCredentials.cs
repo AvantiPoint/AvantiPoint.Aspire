@@ -43,7 +43,7 @@ internal static class DashboardCredentials
             foreach (var token in secrets.Where(pair => pair.Key.StartsWith("OTLP_", StringComparison.Ordinal)))
                 if (!Regex.IsMatch(token.Value, @"\A[A-Za-z0-9._~-]{32,256}\z", RegexOptions.CultureInvariant))
                     throw new InvalidOperationException("OTLP keys must contain 32–256 URL-safe characters.");
-            if (options.ForwardUrl is not null && Read("FORWARD_AUTHORIZATION") is { } authorization)
+            if ((options.ForwardUrl is not null || options.ForwardWorker is not null) && Read("FORWARD_AUTHORIZATION") is { } authorization)
                 secrets["FORWARD_AUTHORIZATION"] = authorization;
         }
         var credentials = secrets.Values.Append(deployToken).ToArray();

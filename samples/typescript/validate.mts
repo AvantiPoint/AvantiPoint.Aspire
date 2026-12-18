@@ -18,6 +18,8 @@ await environment.configureDashboard(async options => {
     assert.equal(await options.allowRestart.get(), false);
     await options.applicationName.set('cloudflare-interop');
     await options.pollSeconds.set(45);
+    await options.forwardWorker.set('telemetry-collector');
+    assert.equal(await options.forwardWorker.get(), 'telemetry-collector');
     assert.equal(await options.applicationName.get(), 'cloudflare-interop');
     assert.equal(await options.pollSeconds.get(), 45);
     dashboardConfigured = true;

@@ -10,7 +10,10 @@ internal sealed class DashboardAppHost : IDisposable
 {
     public const string PackageVariable = "AVP_DASHBOARD_TEST_PACKAGE";
     private const string PackageName = "AvantiPoint.Aspire.Hosting.Cloudflare";
-    private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("aspire-dashboard-");
+    private readonly DirectoryInfo workspace = Directory.CreateTempSubdirectory("aspire-dashboard-");
+    private readonly DirectoryInfo root;
+    public DashboardAppHost() => root = workspace.CreateSubdirectory("AppHost");
+    public string DirectoryPath => root.FullName;
     public string Name { get; } = $"avpit-{Guid.NewGuid():N}";
 
     public async Task PrepareAsync(CancellationToken ct)
@@ -20,7 +23,7 @@ internal sealed class DashboardAppHost : IDisposable
             throw new InvalidOperationException("Supply a built Cloudflare hosting package through AVP_DASHBOARD_TEST_PACKAGE.");
         // Build repeatedly against the same git-height version without reusing a
         // previous package or keeping the original nupkg locked during CLI publish.
-        var feed = root.CreateSubdirectory("feed");
+        var feed = workspace.CreateSubdirectory("feed");
         var snapshot = Path.Combine(feed.FullName, Path.GetFileName(package));
         File.Copy(Path.GetFullPath(package), snapshot);
         package = snapshot;
@@ -28,6 +31,7 @@ internal sealed class DashboardAppHost : IDisposable
         using var metadata = archive.GetEntry(PackageName + ".nuspec")?.Open()
             ?? throw new InvalidDataException("Unexpected NuGet package.");
         var version = XDocument.Load(metadata).Descendants().Single(x => x.Name.LocalName == "version").Value;
+        await DashboardProbeApi.CreateAsync(workspace, ct);
 
         // Exercise public API and runtime content as a consumer outside this solution.
         var project = new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
@@ -70,8 +74,17 @@ internal sealed class DashboardAppHost : IDisposable
                 options.AllowedEmails = Environment.GetEnvironmentVariable("AVP_FIXTURE_EMAIL");
                 options.Version = Environment.GetEnvironmentVariable("AVP_FIXTURE_VERSION");
                 options.ExportWorkerTelemetry = true;
+                options.AllowRestart = true;
+                options.ForwardWorker = Environment.GetEnvironmentVariable("AVP_FIXTURE_FORWARD_WORKER");
             });
             environment.AddCloudflareWorker(name, "worker");
+            builder.AddDotnetProject("api", "../Api/Api.csproj", options => options.ExcludeLaunchProfile = true)
+                .WithHttpEndpoint()
+                .PublishAsCloudflareContainer(environment, options =>
+                {
+                    options.WorkerName = name + "-api";
+                    options.MaxInstances = 1;
+                });
             if (Environment.GetEnvironmentVariable("AVP_FIXTURE_OFFLINE") == "1")
             {
                 foreach (var client in new[] { "ICloudflareApiClient", "CloudflareDashboard", "DashboardRegistry" })
@@ -140,15 +153,18 @@ internal sealed class DashboardAppHost : IDisposable
         const string account = "11111111111111111111111111111111";
         const string version = "17.0.1";
         const string token = "dummy-publish-token";
+        var command = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var ingestion = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var owner = "aspire-" + Convert.ToHexStringLower(SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{account}\n{Name}\nisolated")))[..24];
         await AspireAsync("publish", new Dictionary<string, string>
         {
             ["AVP_FIXTURE_OFFLINE"] = "1", ["AVP_FIXTURE_NAME"] = Name, ["AVP_FIXTURE_VERSION"] = version,
             ["AVP_FIXTURE_EMAIL"] = "dashboard@example.invalid",
+            ["CLOUDFLARE_DASHBOARD_OTLP_KEY"] = ingestion, ["CLOUDFLARE_DASHBOARD_COMMAND_TOKEN"] = command,
             ["CLOUDFLARE_ACCOUNT_ID"] = account, ["CLOUDFLARE_API_TOKEN"] = token
         }, ct);
-        await VerifyArtifactsAsync(owner, version, [token], ct);
+        await VerifyArtifactsAsync(owner, version, [token, command, ingestion], ct);
         var output = Path.Combine(root.FullName, "publish", owner);
         using var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "wrangler.jsonc"), ct));
         var vars = config.RootElement.GetProperty("vars");
@@ -162,6 +178,12 @@ internal sealed class DashboardAppHost : IDisposable
         if (!File.Exists(Path.Combine(output, "resource-service", "AvantiPoint.Aspire.Cloudflare.ResourceService.dll")))
             throw new InvalidOperationException("The publish output is missing its Resource Service.");
     }
+
+    public Task<string> DeployObserverAsync(string account, string token, CancellationToken ct)
+        => RunAsync("wrangler", ["deploy", "--cwd", "sink"], new Dictionary<string, string>
+        {
+            ["CLOUDFLARE_ACCOUNT_ID"] = account, ["CLOUDFLARE_API_TOKEN"] = token
+        }, ct);
 
     public Task<string> AspireAsync(string command, IReadOnlyDictionary<string, string> variables, CancellationToken ct)
     {
@@ -192,7 +214,8 @@ internal sealed class DashboardAppHost : IDisposable
             || k.StartsWith("CLOUDFLARE_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CF_", StringComparison.OrdinalIgnoreCase)).ToArray())
             info.Environment.Remove(key);
         info.Environment.Remove("AVP_FIXTURE_OFFLINE");
-        info.Environment["NUGET_PACKAGES"] = Path.Combine(root.FullName, ".packages");
+        info.Environment.Remove("AVP_FIXTURE_FORWARD_WORKER");
+        info.Environment["NUGET_PACKAGES"] = Path.Combine(workspace.FullName, ".packages");
         // Do not leave MSBuild tasks or compiler extensions loaded from the private feed
         // in a persistent build server. Windows cannot delete a mapped assembly.
         info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
@@ -232,6 +255,7 @@ internal sealed class DashboardAppHost : IDisposable
             if (secrets.Any(value => content.Contains(value, StringComparison.Ordinal)))
                 throw new InvalidOperationException($"Deployment artifact {file} contains a test credential.");
         }
+        await DashboardProbeApi.VerifyAsync(workspace, directory, Name, secrets, ct);
     }
 
     public async Task VerifyRegistryEmptyAsync(string owner, string account, string token, CancellationToken ct)
@@ -259,7 +283,7 @@ internal sealed class DashboardAppHost : IDisposable
         {
             try
             {
-                root.Delete(recursive: true);
+                workspace.Delete(recursive: true);
                 return;
             }
             catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 5 &&
