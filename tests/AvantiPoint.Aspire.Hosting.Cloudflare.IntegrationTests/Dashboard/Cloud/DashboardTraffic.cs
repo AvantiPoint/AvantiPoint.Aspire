@@ -50,7 +50,7 @@ internal sealed class DashboardTraffic(DashboardAppHost app, string subdomain)
         await api.SendAsync(HttpMethod.Delete, path, null, ct, allowNotFound: true);
     }
 
-    public async Task VerifyAsync(HttpClient http, string account, string command, CancellationToken ct)
+    public async Task VerifyAsync(HttpClient http, string account, string command, Func<CancellationToken, Task> reportDelivery, CancellationToken ct)
     {
         using var denied = await http.GetAsync($"https://{Sink}.{subdomain}.workers.dev/received", ct);
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
@@ -81,10 +81,11 @@ internal sealed class DashboardTraffic(DashboardAppHost app, string subdomain)
         Assert.True(await RestartAsync() is HttpStatusCode.Conflict or HttpStatusCode.Forbidden);
         Assert.NotEqual(instance, await RequestAsync(http, ct));
 
-        // Native export can be batched. Repeatedly exercise both real services. No
-        // synthetic OTLP requests are sent until all automatic exports are confirmed.
+        Console.WriteLine("Verified signed restart, new startup ID, unsigned rejection and replay rejection.");
+        // Cloudflare batches exports for several minutes. The collector was reset after
+        // the direct tests, which use a separate synthetic service identity.
         var missing = new HashSet<string>(["api-logs", "api-metrics", "api-traces", "worker-logs", "worker-traces"]);
-        for (var attempt = 0; attempt < 36; attempt++)
+        for (var attempt = 0; attempt < 72; attempt++)
         {
             await RequestAsync(http, ct);
             using var probe = await http.GetAsync($"https://{app.Name}.{subdomain}.workers.dev/", ct);
@@ -93,6 +94,11 @@ internal sealed class DashboardTraffic(DashboardAppHost app, string subdomain)
             received.EnsureSuccessStatusCode();
             missing.ExceptWith(await received.Content.ReadFromJsonAsync<string[]>(ct) ?? []);
             if (missing.Count == 0) return;
+            if (attempt is 11 or 35 or 71)
+            {
+                Console.WriteLine($"Waiting for {string.Join(", ", missing)}.");
+                await reportDelivery(ct);
+            }
             await Task.Delay(TimeSpan.FromSeconds(5), ct);
         }
         Assert.Fail($"No accepted Dashboard traffic observed for {string.Join(", ", missing)}.");

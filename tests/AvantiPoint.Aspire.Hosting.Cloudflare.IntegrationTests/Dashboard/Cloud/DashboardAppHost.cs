@@ -202,7 +202,12 @@ internal sealed class DashboardAppHost : IDisposable
         var worker = root.CreateSubdirectory("worker");
         await File.WriteAllTextAsync(Path.Combine(worker.FullName, "wrangler.jsonc"), JsonSerializer.Serialize(new
         {
-            name = Name, main = "worker.js", compatibility_date = "2026-10-01", workers_dev = true, preview_urls = false
+            name = Name, main = "worker.js", compatibility_date = "2026-10-01", workers_dev = true, preview_urls = false,
+            observability = new
+            {
+                logs = new { enabled = true, head_sampling_rate = 1, invocation_logs = true },
+                traces = new { enabled = true, head_sampling_rate = 1 }
+            }
         }), ct);
         await File.WriteAllTextAsync(Path.Combine(worker.FullName, "worker.js"), """
             export default { fetch() { console.log("Dashboard isolated probe"); return new Response("Dashboard isolated probe"); } };

@@ -106,8 +106,9 @@ public class DashboardCloudTests
                     return deployments.GetProperty("deployments").GetArrayLength() != 0 &&
                         applications.EnumerateArray().Any(a => a.GetProperty("name").GetString() == traffic.Container);
                 }, "The runtime token could not discover the probe Worker and container.", ct);
-                await traffic.VerifyAsync(http, account, command, ct);
                 await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name + "-synthetic", key, ct);
+                Console.WriteLine("Verified Access challenge, WebSocket protection and authenticated direct OTLP.");
+                await traffic.VerifyAsync(http, account, command, ReportDeliveryAsync, ct);
                 Console.WriteLine($"Verified {version} deployment, access enforcement and authenticated OTLP ingestion.");
                 if (version == "17.0.1" && Environment.GetEnvironmentVariable("AVP_DASHBOARD_INSPECT") == "true")
                 {
@@ -145,6 +146,27 @@ public class DashboardCloudTests
                 // Preserve the primary exception and its original stack if deployment failed.
                 if (completed) throw new InvalidOperationException(summary);
                 Console.WriteLine(summary);
+            }
+        }
+
+        async Task ReportDeliveryAsync(CancellationToken cancellation)
+        {
+            var exports = await FindOwnedAsync("workers/observability/destinations?perPage=50&orderBy=created&order=asc", 50,
+                item => item.GetProperty("name").GetString()?.StartsWith(destinations, StringComparison.Ordinal) == true, cancellation);
+            foreach (var signal in new[] { "logs", "traces" })
+            {
+                var target = exports.Single(item => item.GetProperty("name").GetString() == destinations + signal);
+                var attached = target.GetProperty("scripts").EnumerateArray().Any(s => s.GetString() == app.Name);
+                var config = target.GetProperty("configuration");
+                config.TryGetProperty("jobStatus", out var status);
+                string Field(string property) => status.ValueKind == JsonValueKind.Object &&
+                    status.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString()! : "";
+                // An upstream error may quote credentials or endpoint details. Output fixed labels only.
+                var message = Field("error_message");
+                var labels = new[] { "400", "401", "403", "404", "413", "415", "429", "500", "502", "503", "timeout", "dns", "connect", "authentication", "header", "tls", "blocked", "invalid", "disabled", "permission", "destination", "retry" }
+                    .Where(label => message.Contains(label, StringComparison.OrdinalIgnoreCase));
+                Console.WriteLine($"Native {signal} attached={attached}, enabled={target.GetProperty("enabled").GetBoolean()}, completed={Field("last_complete").Length > 0}, error={Field("last_error").Length > 0}, categories=[{string.Join(",", labels)}].");
             }
         }
 
