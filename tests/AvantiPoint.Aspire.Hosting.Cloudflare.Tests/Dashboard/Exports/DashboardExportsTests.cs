@@ -74,7 +74,7 @@ public class DashboardExportsTests : IDisposable
             Assert.Equal("Authorization", header.Key, ignoreCase: true);
             Assert.Equal("Bearer ingestion-secret-rotated", header.Value!.GetValue<string>());
         });
-        Assert.Single(_handler.Requests, r => r == "PATCH /accounts/account/workers/workers/app");
+        Assert.Single(_handler.Requests, r => r == "PATCH /accounts/account/workers/scripts/app/script-settings");
 
         await _exports.DeleteAsync(deployment, ct);
         await _exports.DeleteAsync(deployment, ct);

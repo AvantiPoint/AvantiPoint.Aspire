@@ -236,16 +236,9 @@ internal sealed class DashboardExports(DashboardApiClient api, HttpClient receiv
         if (!changed)
             return;
 
-        // PATCH Worker requires the following sibling fields. Preserve their values
-        // exactly and never copy preview environment bindings or other metadata.
-        await api.SendAsync(HttpMethod.Patch, path, new
-        {
-            name = worker,
-            logpush = result.GetProperty("logpush"),
-            subdomain = result.GetProperty("subdomain"),
-            tags = result.GetProperty("tags"),
-            tail_consumers = result.GetProperty("tail_consumers"),
-            observability = settings,
-        }, ct).ConfigureAwait(false);
+        // Use the script settings operation used for Worker versions. A Worker
+        // metadata patch can persist destination names without attaching the script.
+        await api.SendAsync(HttpMethod.Patch, $"accounts/{account}/workers/scripts/{worker}/script-settings",
+            new { observability = settings }, ct).ConfigureAwait(false);
     }
 }

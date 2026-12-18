@@ -108,6 +108,7 @@ public class DashboardCloudTests
                 }, "The runtime token could not discover the probe Worker and container.", ct);
                 await DashboardProbes.VerifyAsync(http, browser, ingestion, probe, app.Name + "-synthetic", key, ct);
                 Console.WriteLine("Verified Access challenge, WebSocket protection and authenticated direct OTLP.");
+                await ReportDeliveryAsync(ct);
                 await traffic.VerifyAsync(http, account, command, ReportDeliveryAsync, ct);
                 Console.WriteLine($"Verified {version} deployment, access enforcement and authenticated OTLP ingestion.");
                 if (version == "17.0.1" && Environment.GetEnvironmentVariable("AVP_DASHBOARD_INSPECT") == "true")
@@ -156,7 +157,9 @@ public class DashboardCloudTests
             foreach (var signal in new[] { "logs", "traces" })
             {
                 var target = exports.Single(item => item.GetProperty("name").GetString() == destinations + signal);
-                var attached = target.GetProperty("scripts").EnumerateArray().Any(s => s.GetString() == app.Name);
+                var scripts = target.GetProperty("scripts");
+                var attached = scripts.EnumerateArray().Any(s => s.GetString() == app.Name);
+                var slugMatchesName = target.GetProperty("name").GetString() == target.GetProperty("slug").GetString();
                 var config = target.GetProperty("configuration");
                 config.TryGetProperty("jobStatus", out var status);
                 string Field(string property) => status.ValueKind == JsonValueKind.Object &&
@@ -166,7 +169,7 @@ public class DashboardCloudTests
                 var message = Field("error_message");
                 var labels = new[] { "400", "401", "403", "404", "413", "415", "429", "500", "502", "503", "timeout", "dns", "connect", "authentication", "header", "tls", "blocked", "invalid", "disabled", "permission", "destination", "retry" }
                     .Where(label => message.Contains(label, StringComparison.OrdinalIgnoreCase));
-                Console.WriteLine($"Native {signal} attached={attached}, enabled={target.GetProperty("enabled").GetBoolean()}, completed={Field("last_complete").Length > 0}, error={Field("last_error").Length > 0}, categories=[{string.Join(",", labels)}].");
+                Console.WriteLine($"Native {signal} attached={attached}, scripts={scripts.GetArrayLength()}, slugMatchesName={slugMatchesName}, enabled={target.GetProperty("enabled").GetBoolean()}, completed={Field("last_complete").Length > 0}, error={Field("last_error").Length > 0}, categories=[{string.Join(",", labels)}].");
             }
         }
 

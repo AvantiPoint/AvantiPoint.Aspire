@@ -73,13 +73,14 @@ internal sealed class ObservabilityHandler : HttpMessageHandler
             return Reply(destination);
         }
 
-        Assert.Equal("/accounts/account/workers/workers/app", path);
+        Assert.Equal(request.Method == HttpMethod.Patch
+            ? "/accounts/account/workers/scripts/app/script-settings"
+            : "/accounts/account/workers/workers/app", path);
         if (WorkerDeleted)
             return Failure(HttpStatusCode.NotFound);
         if (request.Method == HttpMethod.Patch)
         {
-            foreach (var field in new[] { "logpush", "tags", "tail_consumers", "subdomain", "name" })
-                Assert.True(JsonNode.DeepEquals(Worker[field], body![field]));
+            Assert.Equal("observability", Assert.Single(body!).Key);
             Assert.DoesNotContain("should-never-be-sent", body!.ToJsonString());
             Assert.DoesNotContain("ingestion-secret", body.ToJsonString());
             Worker["observability"] = body["observability"]!.DeepClone();
