@@ -138,14 +138,34 @@ public sealed class DashboardContainerTests
                 Channel = executable is null ? OperatingSystem.IsWindows() ? "msedge" : "chrome" : null,
                 ExecutablePath = executable
             });
-            var page = await browser.NewPageAsync();
+            var page = await browser.NewPageAsync(new() { Locale = "en-US", ViewportSize = new() { Width = 1440, Height = 960 } });
             var connected = false;
             page.WebSocket += (_, socket) => connected |= new Uri(socket.Url).AbsolutePath == "/_blazor";
-            await page.GotoAsync(new Uri(frontend, resourcesPath).AbsoluteUri);
-            foreach (var resourceName in new[] { "uploads", "api" })
-                await page.GetByText(resourceName, new() { Exact = true }).First.WaitForAsync();
-
-            Assert.True(connected, "The Dashboard did not open a Blazor WebSocket.");
+            // The initial 13.6 route can be selected before resource discovery completes.
+            // Exercise a new Blazor circuit as well as the initial connection. Require
+            // the actual resources to be visible together, including after a VM restart.
+            var observed = false;
+            for (var navigation = 0; navigation < 2; navigation++)
+            {
+                connected = false;
+                await page.GotoAsync(new Uri(frontend, resourcesPath).AbsoluteUri);
+                try
+                {
+                    foreach (var resourceName in new[] { "uploads", "api" })
+                        await page.GetByText(resourceName, new() { Exact = true }).Filter(new() { Visible = true })
+                            .First.WaitForAsync(new() { Timeout = 45000 });
+                    observed = true;
+                }
+                catch (TimeoutException)
+                {
+                    if (navigation == 0) continue;
+                    var body = (await page.Locator("body").InnerTextAsync()).Replace(key, "[redacted]", StringComparison.Ordinal);
+                    var sent = (await DockerAsync(["logs", name], ct)).Contains("WatchResources sent 2 resources", StringComparison.Ordinal);
+                    Assert.Fail($"Missing rendered inventory. Blazor connected={connected}, gRPC snapshot sent={sent}. Page: {body[..Math.Min(700, body.Length)]}");
+                }
+                Assert.True(connected, "The Dashboard did not open a Blazor WebSocket.");
+            }
+            Assert.True(observed);
             await page.GotoAsync(new Uri(frontend, "structuredlogs/resource/api").AbsoluteUri);
             await page.GetByText("catalog-ready").First.WaitForAsync();
 
