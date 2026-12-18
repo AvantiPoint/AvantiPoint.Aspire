@@ -56,7 +56,10 @@ await pages.publishAsCloudflarePagesInEnvironment(environment, {
     }
 });
 await pages.withCustomDomain('test.example.com', 'test-zone');
-const api = await builder.addProject('api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj');
+const api = await builder.addDotnetProject('api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj', {
+    excludeLaunchProfile: true
+});
+assert.equal(await api.getResourceName(), 'api');
 await api.withHttpEndpoint({ name: 'http' });
 await pages.withEnvironment('VITE_API_URL', api.getEndpoint('http'));
 await pages.withEnvironment('PUBLIC_BUILD_CONFIG', '{"mode":"production"}');
@@ -71,6 +74,10 @@ await api.publishAsCloudflareContainerInEnvironment(environment, {
 await api.withCustomDomainParameters(token, token);
 await api.withCustomDomainHostnameParameter(token, 'test-zone');
 await api.withCustomDomainZoneParameter('test.example.com', token);
+// Consumers migrating in stages still need the original project resource's export.
+const legacyApi = await builder.addProject('legacy-api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj');
+await legacyApi.publishAsCloudflareContainer();
+assert.equal(await legacyApi.getResourceName(), 'legacy-api');
 const postgresHyperdrive = await builder.addPostgres('postgres-source')
     .publishAsHyperdriveWithParameter('postgres-hyperdrive', token);
 assert.equal(await postgresHyperdrive.getResourceName(), 'postgres-hyperdrive');

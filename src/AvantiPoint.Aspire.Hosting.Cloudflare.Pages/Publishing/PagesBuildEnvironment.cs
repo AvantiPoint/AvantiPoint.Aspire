@@ -24,6 +24,7 @@ internal static class PagesBuildEnvironment
             }
         }
 
+        var valueContext = new ValueProviderContext { ExecutionContext = executionContext, Caller = resource };
         var resolved = new Dictionary<string, string?>();
         foreach (var (key, value) in values)
         {
@@ -57,17 +58,21 @@ internal static class PagesBuildEnvironment
                     for (var i = 0; i < arguments.Length; i++)
                     {
                         var resolvedValue = await ResolveValueAsync(expression.ValueProviders[i]).ConfigureAwait(false);
-                        var formatted = new ReferenceExpressionBuilder();
-                        formatted.AppendFormatted(resolvedValue, expression.StringFormats[i]);
-                        // These are already resolved strings. The builder applies Aspire's string format,
-                        // but evaluating its result as a composite format would reinterpret literal JSON braces.
-                        arguments[i] = formatted.Build().Format;
+                        // Keep raw arguments intact. Aspire 17 escapes braces in builder literals,
+                        // which would corrupt JSON and templates passed to string.Format below.
+                        if (resolvedValue is not null && expression.StringFormats[i] is { } format)
+                        {
+                            var formatted = new ReferenceExpressionBuilder();
+                            formatted.AppendFormatted(resolvedValue, format);
+                            resolvedValue = await formatted.Build().GetValueAsync(valueContext, cancellationToken).ConfigureAwait(false);
+                        }
+                        arguments[i] = resolvedValue;
                     }
                     return expression.Format.Length == 0 ? null : string.Format(CultureInfo.InvariantCulture, expression.Format, arguments);
                 case IResourceBuilder<IResource> builder:
                     return await ResolveValueAsync(builder.Resource).ConfigureAwait(false);
                 case IValueProvider provider:
-                    return await provider.GetValueAsync(new ValueProviderContext { ExecutionContext = executionContext, Caller = resource }, cancellationToken).ConfigureAwait(false);
+                    return await provider.GetValueAsync(valueContext, cancellationToken).ConfigureAwait(false);
                 default:
                     return value?.ToString();
             }

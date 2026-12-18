@@ -1,5 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -10,21 +11,34 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare;
 public static class CloudflareContainerExtensions
 {
     /// <summary>
-    /// Deploys this project as a Cloudflare Container during <c>aspire deploy</c>. A container image is
-    /// built from the project, fronted by a Worker + Durable Object, and deployed with <c>wrangler</c>.
-    /// During <c>aspire run</c> the project runs locally as usual.
+    /// Deploys a project added with <c>AddDotnetProject</c> as a Cloudflare Container, using the
+    /// application's single Cloudflare environment. During <c>aspire run</c> the project runs locally as usual.
     /// </summary>
-    /// <summary>
-    /// Deploys this project as a Cloudflare Container, using the single Cloudflare environment added to
-    /// the application. Add one with <see cref="CloudflareEnvironmentExtensions.AddCloudflareEnvironment"/> first.
-    /// </summary>
+    [AspireExport("publishDotnetProjectAsCloudflareContainer", MethodName = "publishAsCloudflareContainer", RunSyncOnBackgroundThread = true)]
+    public static IResourceBuilder<DotnetProjectResource> PublishAsCloudflareContainer(
+        this IResourceBuilder<DotnetProjectResource> project,
+        Action<CloudflareContainerOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        return ConfigureContainer(project, project.ApplicationBuilder.GetCloudflareEnvironment(), configure);
+    }
+
+    /// <summary>Deploys a project added with <c>AddDotnetProject</c> into a specific Cloudflare environment.</summary>
+    [AspireExport("publishDotnetProjectAsCloudflareContainerInEnvironment", MethodName = "publishAsCloudflareContainerInEnvironment", RunSyncOnBackgroundThread = true)]
+    public static IResourceBuilder<DotnetProjectResource> PublishAsCloudflareContainer(
+        this IResourceBuilder<DotnetProjectResource> project,
+        IResourceBuilder<CloudflareEnvironmentResource> environment,
+        Action<CloudflareContainerOptions>? configure = null)
+        => ConfigureContainer(project, environment, configure);
+
+    /// <summary>Deploys a project added with <c>AddProject</c> using the application's single Cloudflare environment.</summary>
     [AspireExport("publishAsCloudflareContainer", RunSyncOnBackgroundThread = true)]
     public static IResourceBuilder<ProjectResource> PublishAsCloudflareContainer(
         this IResourceBuilder<ProjectResource> project,
         Action<CloudflareContainerOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(project);
-        return project.PublishAsCloudflareContainer(project.ApplicationBuilder.GetCloudflareEnvironment(), configure);
+        return ConfigureContainer(project, project.ApplicationBuilder.GetCloudflareEnvironment(), configure);
     }
 
     /// <summary>
@@ -36,6 +50,12 @@ public static class CloudflareContainerExtensions
         this IResourceBuilder<ProjectResource> project,
         IResourceBuilder<CloudflareEnvironmentResource> environment,
         Action<CloudflareContainerOptions>? configure = null)
+        => ConfigureContainer(project, environment, configure);
+
+    private static IResourceBuilder<T> ConfigureContainer<T>(
+        IResourceBuilder<T> project,
+        IResourceBuilder<CloudflareEnvironmentResource> environment,
+        Action<CloudflareContainerOptions>? configure) where T : IResource
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(environment);

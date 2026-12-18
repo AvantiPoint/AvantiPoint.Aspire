@@ -4,7 +4,9 @@ Start with an issue for substantial API or architecture changes. Include the aff
 
 ## Build and test
 
-Use an SDK that supports the solution's `net10.0` targets and an Aspire 13.6 CLI. `global.json` deliberately does not pin an SDK version. Node.js is needed for JavaScript builds and the Pages subprocess regression test.
+Use a .NET 10 SDK and Aspire CLI 17.0.2. `global.json` deliberately does not pin an SDK version. Use Node.js 24 for JavaScript builds, the TypeScript AppHost and the Pages subprocess regression test.
+
+When changing hosting APIs, regenerate the [TypeScript sample](samples/typescript/README.md) with `aspire restore` from `samples/typescript` after `npm ci`. Run `npm run check` and the sample's credential-free interop validation. Keep the C# and TypeScript examples in the [quickstart](docs/src/content/docs/cloudflare/getting-started/quickstart.mdx) in sync.
 
 ```bash
 dotnet build AvantiPoint.Aspire.slnx -c Release

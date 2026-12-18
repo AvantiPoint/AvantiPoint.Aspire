@@ -1,5 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Api;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Cli;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing.Generators;
@@ -17,16 +18,18 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
 {
     public bool CanHandle(IResource resource) => resource.Annotations.OfType<CloudflareContainerAnnotation>().Any();
 
+    internal static string GetProjectPath(IResource resource)
+        => resource switch
+        {
+            DotnetProjectResource project => project.GetProjectMetadata().ProjectPath,
+            ProjectResource project when project.TryGetLastAnnotation<IProjectMetadata>(out var metadata) => metadata.ProjectPath,
+            _ => throw new InvalidOperationException($"Resource '{resource.Name}' has no .NET project metadata for publishing a container image."),
+        };
+
     public async Task GenerateArtifactsAsync(CloudflarePublishContext context, IResource resource, CancellationToken cancellationToken)
     {
         var annotation = GetAnnotation(resource);
-
-        if (!resource.TryGetLastAnnotation<IProjectMetadata>(out var project))
-        {
-            throw new InvalidOperationException($"Resource '{resource.Name}' is not a project; cannot build a container image.");
-        }
-
-        var projectPath = project.ProjectPath;
+        var projectPath = GetProjectPath(resource);
         var projectDir = Path.GetDirectoryName(projectPath)!;
         var assemblyName = Path.GetFileNameWithoutExtension(projectPath);
 

@@ -70,20 +70,20 @@ Bucket deletion is **off by default** to avoid data loss. `AllowDeletion()` opts
 <TabItem label="C#">
 
 ```csharp
-builder.AddProject<Projects.Api>("api").WithReference(uploads);
+builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(uploads);
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-await builder.addProject('api', '../Api/Api.csproj').withReference(uploads);
+await builder.addDotnetProject('api', '../Api/Api.csproj').withReference(uploads);
 ```
 
 </TabItem>
 </Tabs>
 
-This injects an S3-compatible connection string into the service.
+Aspire supplies the S3 connection string during local runs. For a deployed Cloudflare Container, [configure the Worker secret](../../getting-started/r2-credentials/#configure-the-worker-secret) named `ConnectionStrings__uploads`.
 
 ## Use it (client)
 
@@ -108,4 +108,4 @@ Need an operation the wrapper doesn't expose? Use `r2.S3` (the underlying `IAmaz
 ## Credentials
 
 - **API token** (provisioning): needs *Workers R2 Storage: Edit* — see [API Tokens](../../getting-started/api-tokens/).
-- **S3 credentials** (runtime data access): `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — see [R2 S3 Credentials](../../getting-started/r2-credentials/).
+- **S3 credentials** for runtime data access belong in the deployed container's connection string. See [R2 S3 Credentials](../../getting-started/r2-credentials/).

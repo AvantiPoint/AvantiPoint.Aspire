@@ -2,7 +2,7 @@
 
 This sample uses the official Aspire 17.0.2 TypeScript AppHost toolchain. The CLI generates `.aspire/modules/aspire.mts` from the same .NET hosting integrations used by C# AppHosts; these are not JavaScript client libraries or a replacement orchestration implementation.
 
-Install the Aspire 17.0 CLI and Node.js, then run these commands in this directory:
+Install the Aspire 17.0.2 CLI, the .NET 10 SDK and Node.js 24. Run these commands in this directory.
 
 ```sh
 npm ci
@@ -17,13 +17,23 @@ The regular sample runs D1, KV, Queues and Vectorize emulators without Cloudflar
 
 The builder exposes `addCloudflareEnvironment`, `addCloudflareWorker`, `addCloudflareAI`, `addD1Database`, `addKvNamespace`, `addQueue`, `addR2Bucket`, `addVectorizeIndex`, and `addDeploymentParameter`. Environment-scoped overloads use an `InEnvironment` suffix, for example `cloudflare.addD1DatabaseInEnvironment('database')`.
 
-Container and Pages publishing use `publishAsCloudflareContainer` / `publishAsCloudflarePages`, or their `InEnvironment` variants. The generated APIs accept a `configure` option with an async callback. Options properties use async accessors:
+Use `Aspire.Hosting.Dotnet` and `addDotnetProject` to register a .NET service by path. The example below declares its HTTP endpoint explicitly so a local launch profile cannot add a second one.
+
+```ts
+const api = await builder.addDotnetProject('api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj', {
+    excludeLaunchProfile: true
+});
+await api.withHttpEndpoint({ name: 'http' });
+await api.publishAsCloudflareContainerInEnvironment(cloudflare);
+```
+
+Container and Pages publishing use `publishAsCloudflareContainer` and `publishAsCloudflarePages`, or their `InEnvironment` variants. The generated APIs accept a `configure` option with an async callback. Options properties use async accessors.
 
 ```ts
 await app.publishAsCloudflarePagesInEnvironment(cloudflare, {
     configure: async options => {
         await options.outputDirectory.set('dist');
-        await options.branch.set('main');
+        await options.branch.set('master');
     }
 });
 ```

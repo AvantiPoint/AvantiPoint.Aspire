@@ -4,8 +4,8 @@ using AvantiPoint.Aspire.Cloudflare.R2;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Registers IR2Client (and IAmazonS3) configured for R2 from the "uploads" connection string injected
-// by the AppHost. Locally this points at the MinIO emulator; in production at real R2 — no code change.
+// The AppHost supplies local emulator connections. On Cloudflare, set the Worker secrets
+// ConnectionStrings__uploads and ConnectionStrings__catalog to the production connection strings.
 builder.AddR2Client("uploads");
 
 // Registers ID1Client from the "catalog" connection string. Locally (RunAsEmulator) this is a SQLite

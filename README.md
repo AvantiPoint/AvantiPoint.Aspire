@@ -18,12 +18,12 @@ See the [service overview](https://avantipoint.github.io/AvantiPoint.Aspire/clou
 | `AvantiPoint.Aspire.Hosting.Cloudflare.R2` | R2 bucket hosting: provisioning via the Cloudflare API plus a local MinIO S3 emulator (`.RunAsEmulator()`) for `aspire run`. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.D1` | D1 database hosting: provisioning via the Cloudflare API plus a local SQLite emulator (`.RunAsEmulator()`) for `aspire run`. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.Pages` | Cloudflare Pages hosting: `.PublishAsCloudflarePages(...)` attaches to an Aspire JavaScript app (`AddViteApp`/`AddNodeApp`) and deploys its build output. |
-| `AvantiPoint.Aspire.Cloudflare.R2` | R2 **client** integration: registers a R2-tuned `IAmazonS3` (and `IR2Client`) from the Aspire-injected connection string. |
-| `AvantiPoint.Aspire.Cloudflare.D1` | D1 **client** integration: registers an `ID1Client` (SQLite locally, the D1 HTTP API deployed) from the Aspire-injected connection string. |
+| `AvantiPoint.Aspire.Cloudflare.R2` | R2 **client** integration: registers a R2-tuned `IAmazonS3` (and `IR2Client`) from the configured connection string. |
+| `AvantiPoint.Aspire.Cloudflare.D1` | D1 **client** integration: registers an `ID1Client` (SQLite locally, the D1 HTTP API deployed) from the configured connection string. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.AI` | Cloudflare AI hosting: models a Workers AI / AI Gateway resource and runs a local Ollama server (`.RunAsEmulator()`) for `aspire run`. |
-| `AvantiPoint.Aspire.Cloudflare.AI` | AI **client** integration: registers `Microsoft.Extensions.AI` `IChatClient`/`IEmbeddingGenerator` (Ollama locally, Cloudflare deployed) from the Aspire-injected connection string. |
+| `AvantiPoint.Aspire.Cloudflare.AI` | AI **client** integration: registers `Microsoft.Extensions.AI` `IChatClient`/`IEmbeddingGenerator` (Ollama locally, Cloudflare deployed) from the configured connection string. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.Vectorize` | Vectorize hosting: provisioning via the Cloudflare API plus an in-memory vector store (`.RunAsEmulator()`) for `aspire run`. |
-| `AvantiPoint.Aspire.Cloudflare.Vectorize` | Vectorize **client** integration: registers an `IVectorizeClient` (in-memory locally, the Vectorize v2 HTTP API deployed) from the Aspire-injected connection string. |
+| `AvantiPoint.Aspire.Cloudflare.Vectorize` | Vectorize **client** integration: registers an `IVectorizeClient` (in-memory locally, the Vectorize v2 HTTP API deployed) from the configured connection string. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.KV` | Workers KV hosting: provisioning via the Cloudflare API plus an in-memory store (`.RunAsEmulator()`) for `aspire run`. |
 | `AvantiPoint.Aspire.Cloudflare.KV` | Workers KV **client** integration: registers an `ICloudflareKVClient` (in-memory locally, the KV HTTP API deployed). |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.Queues` | Queues hosting: provisioning via the Cloudflare API plus an in-memory queue (`.RunAsEmulator()`) for `aspire run`. |
@@ -33,7 +33,9 @@ See the [service overview](https://avantipoint.github.io/AvantiPoint.Aspire/clou
 
 ## Getting started
 
-Follow the [quickstart](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/getting-started/quickstart/) for package installation, AppHost imports, credentials and a complete R2/API/Pages example. Hosting packages belong in the AppHost; client packages belong in consuming .NET services.
+Use Aspire 17.0.2 with a .NET 10 SDK. Follow the [quickstart](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/getting-started/quickstart/) for a complete R2/API/Pages example. Install hosting packages in the AppHost and client packages in the consuming .NET services.
+
+**Upgrading from Aspire 13.6?** Follow the [Aspire 17 migration guide](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/getting-started/upgrade-to-aspire-17/) before deploying. Cloudflare Containers now read connection strings and other runtime settings from Worker bindings. Configure those bindings before serving traffic.
 
 ## Development
 
@@ -41,7 +43,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build and test commands, integration-
 
 ## TypeScript AppHosts
 
-The hosting integrations also support official Aspire 13.6 TypeScript AppHosts through generated SDK exports. See the [TypeScript sample](samples/typescript/README.md) for local project references, callback configuration and credential-free interop validation. Existing C# AppHost APIs remain available.
+Aspire 17 generates a TypeScript SDK from the same hosting integrations used by C# AppHosts. See the [TypeScript sample](samples/typescript/README.md) for local project references, callback configuration and credential-free interop validation.
 
 ## License
 

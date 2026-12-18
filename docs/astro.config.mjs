@@ -32,6 +32,7 @@ export default defineConfig({
               items: [
                 'cloudflare/getting-started/introduction',
                 'cloudflare/getting-started/prerequisites',
+                'cloudflare/getting-started/upgrade-to-aspire-17',
                 'cloudflare/getting-started/account-and-zone-ids',
                 'cloudflare/getting-started/api-tokens',
                 'cloudflare/getting-started/r2-credentials',

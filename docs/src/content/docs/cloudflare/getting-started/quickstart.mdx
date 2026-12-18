@@ -6,16 +6,16 @@ description: "Connect an R2 bucket, a .NET API, and a Pages frontend with C# or 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 
-This ties the pieces together: an R2 bucket, a .NET API that uses it, and a JavaScript frontend on Pages.
+Connect an R2 bucket, a .NET API and a Vite frontend on Pages. For an existing AppHost, read [Upgrade to Aspire 17](../upgrade-to-aspire-17/) first.
 
 ## 1. Set your credentials
 
-For local `aspire run` against the MinIO emulator (`.RunAsEmulator()`), **nothing is required**. For deploying (or running against real R2), set:
+Local development with MinIO needs Docker and no Cloudflare credentials. For deployment, supply a [scoped API token](../api-tokens/) and the [account ID](../account-and-zone-ids/) to the AppHost.
 
 ```bash
 export CLOUDFLARE_API_TOKEN="<your scoped token>"
 export CLOUDFLARE_ACCOUNT_ID="<your account id>"
-# only if your app accesses real R2 at runtime:
+# Only for local runs against real R2 without RunAsEmulator():
 export R2_ACCESS_KEY_ID="<r2 access key id>"
 export R2_SECRET_ACCESS_KEY="<r2 secret access key>"
 ```
@@ -24,7 +24,7 @@ In development, prefer [user-secrets](https://learn.microsoft.com/aspnet/core/se
 
 ## 2. Install packages and wire up the AppHost
 
-Use an Aspire 17.0 CLI and an SDK supporting the `net10.0` target. Install matching available AvantiPoint 17.0 packages from your package feed. Replace the package-version placeholder with that available version.
+Use Aspire CLI 17.0.2 and a .NET 10 SDK. Install matching available AvantiPoint 17.0 packages from your package feed. Replace the package-version placeholder with that available version.
 
 <Tabs syncKey="apphost-language">
 <TabItem label="C#">
@@ -36,10 +36,11 @@ dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.
 dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.Pages --version "$AVANTIPOINT_VERSION"
 dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Extensions --version "$AVANTIPOINT_VERSION"
 dotnet add AppHost/AppHost.csproj package Aspire.Hosting.JavaScript --version 17.0.2
-dotnet add AppHost/AppHost.csproj reference Api/Api.csproj
+dotnet add AppHost/AppHost.csproj package Aspire.Hosting.AppHost --version 17.0.2
+dotnet add AppHost/AppHost.csproj package Aspire.Hosting.Dotnet --version 17.0.2
 ```
 
-`Projects.Api` is generated from the AppHost's API project reference.
+Start with a `net10.0` console project for the AppHost. `AddDotnetProject` takes a path relative to the AppHost directory, so you can reference the API directly by its project file.
 
 </TabItem>
 <TabItem label="TypeScript">
@@ -51,6 +52,7 @@ Create `aspire.config.json` alongside `apphost.mts`:
   "appHost": { "path": "apphost.mts", "language": "typescript/nodejs" },
   "sdk": { "version": "17.0.2" },
   "packages": {
+    "Aspire.Hosting.Dotnet": "17.0.2",
     "Aspire.Hosting.JavaScript": "17.0.2",
     "AvantiPoint.Aspire.Hosting.Cloudflare": "<available-17.0-package-version>",
     "AvantiPoint.Aspire.Hosting.Cloudflare.R2": "<available-17.0-package-version>",
@@ -79,7 +81,6 @@ Adjust project paths to your solution. The Vite project at `../web` must contain
 
 ```csharp
 using Aspire.Hosting;
-using Aspire.Hosting.JavaScript;
 using AvantiPoint.Aspire.Hosting.Extensions;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Pages;
@@ -100,9 +101,10 @@ var webHost = builder.AddDeploymentParameter("web-hostname");
 var uploads = builder.AddR2Bucket("uploads").RunAsEmulator();
 
 // A .NET API that reads/writes the bucket (becomes a Cloudflare Container on deploy).
-var api = builder.AddProject<Projects.Api>("api")
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj", options => options.ExcludeLaunchProfile = true)
     .WithHttpEndpoint(name: "http")
     .WithReference(uploads)
+    .WaitFor(uploads)
     .PublishAsCloudflareContainer()
     .WithCustomDomain(apiHost, zone);
 
@@ -126,9 +128,10 @@ const zone = await builder.addDeploymentParameter('zone-id');
 const apiHost = await builder.addDeploymentParameter('api-hostname');
 const webHost = await builder.addDeploymentParameter('web-hostname');
 const uploads = await builder.addR2Bucket('uploads').runAsEmulator();
-const api = await builder.addProject('api', '../Api/Api.csproj')
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj', { excludeLaunchProfile: true })
     .withHttpEndpoint({ name: 'http' })
     .withReference(uploads)
+    .waitFor(uploads)
     .publishAsCloudflareContainer()
     .withCustomDomainParameters(apiHost, zone);
 await builder.addViteApp('web', '../web')
@@ -174,15 +177,19 @@ app.MapGet("/data", async (IR2Client r2) =>
 aspire run
 ```
 
-Because the bucket uses `.RunAsEmulator()`, MinIO starts, the bucket is created in it, and your services run against it — no Cloudflare credentials needed.
+MinIO starts and creates the local bucket. Put `data.json` in the bucket before calling `/data`, or use the [local seeder](#provisioning--seeding).
 
 ## 5. Deploy to Cloudflare
+
+Supply the [deployment parameters](../../../extensions/deployment-parameters/) `zone-id`, `api-hostname` and `web-hostname` through Aspire configuration. Use test hostnames for a first deployment. Pages needs the API hostname at build time to set `VITE_API_URL`.
+
+**Configure the API Worker** with a [secret named `ConnectionStrings__uploads`](../r2-credentials/#configure-the-worker-secret) containing the full production R2 connection string. For an existing Worker, set it before deploying. For a new Worker, set it as soon as the deployment creates the Worker, before serving production traffic. The deployment shell's credentials do not populate this secret.
 
 ```bash
 aspire deploy
 ```
 
-The token is checked for activeness, R2 buckets are provisioned, the API container and Pages site are deployed via wrangler, and any custom domains are configured.
+Aspire checks the API token, provisions the bucket, deploys the API container and Pages site through Wrangler, and configures the custom domains. Upload `data.json` to the real bucket and request `/data` on the API hostname to verify the Worker secret. Check that the Pages frontend uses the deployed API URL.
 
 ## Provisioning / seeding
 
@@ -192,7 +199,7 @@ Need to populate data before things start (migrations, seed files)? Add a consol
 <TabItem label="C#">
 
 ```csharp
-var seeder = builder.AddProject<Projects.Seeder>("seeder")
+var seeder = builder.AddDotnetProject("seeder", "../Seeder/Seeder.csproj")
     .WithReference(uploads)
     .WaitFor(uploads)
     .ExcludeFromManifest();   // runs locally; never deployed to Cloudflare
@@ -204,7 +211,7 @@ api.WaitForCompletion(seeder);
 <TabItem label="TypeScript">
 
 ```typescript
-const seeder = await builder.addProject('seeder', '../Seeder/Seeder.csproj')
+const seeder = await builder.addDotnetProject('seeder', '../Seeder/Seeder.csproj')
     .withReference(uploads)
     .waitFor(uploads)
     .excludeFromManifest();

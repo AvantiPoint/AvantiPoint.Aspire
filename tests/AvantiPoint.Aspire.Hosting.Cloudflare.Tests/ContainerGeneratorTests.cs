@@ -2,8 +2,10 @@ using System.Text.Json;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.D1;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing.Generators;
+using AvantiPoint.Aspire.Hosting.Cloudflare.R2;
 using Xunit;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Tests;
@@ -43,13 +45,14 @@ public class ContainerGeneratorTests
     [Fact]
     public void Worker_Extends_Container_And_Forwards()
     {
-        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", []);
+        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", new([], false));
 
         Assert.Contains("""import { Container, getContainer } from "@cloudflare/containers";""", worker);
         Assert.Contains("export class ApiContainer extends Container", worker);
         Assert.Contains("defaultPort = 8080;", worker);
         Assert.Contains("""sleepAfter = "10m";""", worker);
         Assert.Contains("for (const name of [])", worker);
+        Assert.DoesNotContain("ASPNETCORE_FORWARDEDHEADERS_ENABLED", worker);
         Assert.Contains("getContainer(env.API_CONTAINER).fetch(request)", worker);
     }
 
@@ -70,10 +73,10 @@ public class ContainerGeneratorTests
             });
 
         var publish = new DistributedApplicationExecutionContext(DistributedApplicationOperation.Publish);
-        var names = await ContainerEnvironment.CollectBindingNamesAsync(api.Resource, publish, TestContext.Current.CancellationToken);
-        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", names);
+        var bindings = await ContainerEnvironment.CollectBindingNamesAsync(api.Resource, publish, TestContext.Current.CancellationToken);
+        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", bindings);
 
-        Assert.Equal(new[] { "ConnectionStrings__uploads", "MY_SETTING" }, names);
+        Assert.Equal(new[] { "ConnectionStrings__uploads", "MY_SETTING" }, bindings.Names);
         Assert.False(deferred.WasResolved);
         Assert.Contains("ConnectionStrings__uploads", worker);
         Assert.Contains("MY_SETTING", worker);
@@ -81,6 +84,51 @@ public class ContainerGeneratorTests
         Assert.Contains("Missing Cloudflare container runtime binding", worker);
         Assert.DoesNotContain(secretMarker, worker);
         Assert.DoesNotContain("http://localhost", worker);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Published_Project_Requires_Only_Application_Bindings(bool disableForwardedHeaders)
+    {
+        var directory = Directory.CreateTempSubdirectory("cloudflare-project-");
+        try
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var path = Path.Combine(directory.FullName, "Api.csproj");
+            await File.WriteAllTextAsync(path, """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                </Project>
+                """, ct);
+            var builder = DistributedApplication.CreateBuilder(["--operation", "publish", "--output-path", directory.FullName]);
+            builder.AddCloudflareEnvironment();
+            var uploads = builder.AddR2Bucket("uploads");
+            var catalog = builder.AddD1Database("catalog");
+            var api = builder.AddDotnetProject("api", path)
+                .WithHttpEndpoint()
+                .WithReference(uploads)
+                .WithReference(catalog)
+                .WithEnvironment("FEATURE_FLAG", "local-only-value")
+                .PublishAsCloudflareContainer();
+            if (disableForwardedHeaders)
+            {
+                api.DisableForwardedHeaders();
+            }
+
+            var bindings = await ContainerEnvironment.CollectBindingNamesAsync(api.Resource, builder.ExecutionContext, ct);
+            var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", bindings);
+
+            Assert.Equal(new[] { "ConnectionStrings__catalog", "ConnectionStrings__uploads", "FEATURE_FLAG" }, bindings.Names);
+            Assert.Equal(!disableForwardedHeaders, bindings.EnableForwardedHeaders);
+            Assert.DoesNotContain("local-only-value", worker);
+            Assert.DoesNotContain("r2.cloudflarestorage.com", worker);
+            Assert.DoesNotContain("Provider=D1", worker);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -124,6 +172,8 @@ public class ContainerGeneratorTests
 
         Assert.Equal("api", root.GetProperty("name").GetString());
         Assert.Equal("worker.js", root.GetProperty("main").GetString());
+        Assert.True(root.GetProperty("keep_vars").GetBoolean());
+        Assert.False(root.TryGetProperty("vars", out _));
 
         var container = root.GetProperty("containers")[0];
         Assert.Equal("ApiContainer", container.GetProperty("class_name").GetString());

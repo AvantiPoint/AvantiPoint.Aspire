@@ -2,7 +2,9 @@ name: Aspire local compatibility
 
 on:
   push:
-    branches: [ds/aspire-17-upgrade]
+    branches: [master, ds/aspire-17-upgrade]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +17,11 @@ env:
 
 jobs:
   local-compatibility:
-    name: C# and TypeScript AppHosts without cloud credentials
+    name: ${{ matrix.apphost }} AppHost without cloud credentials
+    strategy:
+      fail-fast: false
+      matrix:
+        apphost: ['C#', TypeScript]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -29,23 +35,26 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24
-      - name: Install dependencies
+      - name: Install Aspire CLI
         run: |
-          npm ci --prefix samples/playground/CloudflarePlayground.Web
-          npm ci --prefix samples/typescript
-          npm install --global wrangler
           dotnet tool install Aspire.Cli --version 17.0.2 --tool-path "$RUNNER_TEMP/aspire"
           echo "$RUNNER_TEMP/aspire" >> "$GITHUB_PATH"
       - name: Build and test solution with local Docker only
+        if: matrix.apphost == 'C#'
         run: |
           docker info --format '{{.ServerVersion}}'
+          npm ci --prefix samples/playground/CloudflarePlayground.Web
+          npm install --global wrangler
           dotnet test --solution AvantiPoint.Aspire.slnx -c Release
       - name: Restore generated TypeScript SDK
+        if: matrix.apphost == 'TypeScript'
         working-directory: samples/typescript
         run: |
+          npm ci
           aspire restore --non-interactive
           npm run check
       - name: Verify TypeScript hosted model through Aspire RPC
+        if: matrix.apphost == 'TypeScript'
         working-directory: samples/typescript
         run: |
           export CLOUDFLARE_INTEROP_TEST=1

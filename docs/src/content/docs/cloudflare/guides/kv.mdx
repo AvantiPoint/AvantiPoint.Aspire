@@ -38,18 +38,24 @@ const cache = await builder.addKvNamespace('cache').runAsEmulator();
 <TabItem label="C#">
 
 ```csharp
-builder.AddProject<Projects.Api>("api").WithReference(cache);
+builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(cache);
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-await builder.addProject('api', '../Api/Api.csproj').withReference(cache);
+await builder.addDotnetProject('api', '../Api/Api.csproj').withReference(cache);
 ```
 
 </TabItem>
 </Tabs>
+
+When deploying this service as a [Cloudflare Container](../containers/#environment--configuration), set the Worker secret `ConnectionStrings__cache` to the full production connection string. Replace the placeholders with your settings and a scoped runtime token.
+
+```text
+Provider=KV;AccountId=<id>;Namespace=<title>;Token=<token>
+```
 
 ## Use it (client)
 
@@ -83,5 +89,5 @@ The HTTP backend resolves the namespace id from its title on first use, so you n
 
 ## Credentials
 
-- **API token**: needs *Workers KV Storage: Edit* — see [API Tokens](../../getting-started/api-tokens/). The client reuses the environment's token by default; scope it with `.WithAccessToken(parameter)` if you prefer.
+- **API token**: needs *Workers KV Storage: Edit* — see [API Tokens](../../getting-started/api-tokens/). For local access to Cloudflare, `.WithAccessToken(parameter)` overrides the environment token. Deployed containers use the token in their Worker secret.
 - **Local dev with `.RunAsEmulator()`:** none.

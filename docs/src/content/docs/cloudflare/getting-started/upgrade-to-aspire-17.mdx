@@ -1,0 +1,59 @@
+---
+title: "Upgrade to Aspire 17"
+description: "Move C# and TypeScript AppHosts from Aspire 13.6 to 17.0.2 and prepare Cloudflare Container runtime settings for the first deployment."
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Upgrade the AppHost and prepare its deployed configuration together. If you use Cloudflare Containers, configure each existing Worker before deploying the new version. Local emulators still work without Cloudflare credentials.
+
+## Update the toolchain
+
+Use a .NET 10 SDK and Aspire CLI 17.0.2 locally and in CI. For a global .NET tool installation, run `dotnet tool update -g Aspire.Cli --version 17.0.2`. Check the active CLI with `aspire --version`.
+
+Choose an available **17.0** version of the AvantiPoint packages from your feed and update hosting and client projects together. The AvantiPoint patch number comes from the build and can differ from the Aspire patch number.
+
+<Tabs syncKey="apphost-language">
+<TabItem label="C#">
+
+1. Use `Microsoft.NET.Sdk` with `OutputType` set to `Exe` and `TargetFramework` set to `net10.0`. Remove the old `Aspire.AppHost.Sdk` declaration and `IsAspireHost` flag when moving to the path-based project API.
+2. Reference `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` 17.0.2. Update other Microsoft Aspire packages you use, including `Aspire.Hosting.JavaScript` and `Aspire.Hosting.Testing`, to 17.0.2.
+3. Replace `AddProject<Projects.Api>("api")` with a path relative to the AppHost. Remove project references used only to generate `Projects.*` types once all callers use paths. Keep references needed to compile the AppHost.
+
+```csharp
+builder.AddCloudflareEnvironment();
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .PublishAsCloudflareContainer();
+```
+
+Run `dotnet build` in the AppHost directory. Make sure your build also includes the referenced services.
+
+</TabItem>
+<TabItem label="TypeScript">
+
+1. Set `sdk.version` to `17.0.2` in `aspire.config.json`. Add `Aspire.Hosting.Dotnet` at `17.0.2` under `packages` and align other Microsoft Aspire packages. See the [quickstart configuration](../quickstart/).
+2. Run `npm ci` in the sample or install the dependencies in your AppHost. Run `aspire restore` to regenerate the SDK. Keep changes in your AppHost source, outside the generated modules.
+3. Replace `addProject` with `addDotnetProject` and check the generated types with `npx tsc --noEmit` in projects with a TypeScript configuration.
+
+```typescript
+await builder.addCloudflareEnvironment();
+await builder.addDotnetProject('api', '../Api/Api.csproj')
+    .publishAsCloudflareContainer();
+```
+
+</TabItem>
+</Tabs>
+
+If a launch profile already defines the HTTP endpoint, use that endpoint or disable profile inference before adding one explicitly. The [Pages example](../../guides/pages/#talking-to-your-api) shows the second approach.
+
+## Prepare Cloudflare Containers
+
+Earlier versions could write resolved values into the generated Worker script. The new Worker looks up each required setting by name when starting the container. A missing or non-string setting prevents startup.
+
+1. Review `WithReference` and `WithEnvironment` on each published project. For a reference named `uploads`, set the full [R2 connection string](../r2-credentials/#configure-the-worker-secret) as a Worker secret named `ConnectionStrings__uploads`. Repeat for each connection string, using the actual resource name or alias.
+2. Configure sensitive settings as secrets and ordinary settings as text variables on the [target Worker](../../guides/containers/#environment--configuration). Deployment credentials and local defaults do not populate those bindings.
+3. Regenerate publish output. Review older artifacts and logs for exposed credentials and rotate affected secrets.
+
+## Verify the upgrade
+
+Run `aspire run` and exercise an endpoint that uses an emulator. Then deploy to a test environment with its own Worker bindings. Check a real request that accesses the deployed resource before routing production traffic. For Pages, confirm the frontend calls the deployed API's custom hostname.

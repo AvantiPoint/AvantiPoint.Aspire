@@ -8,7 +8,7 @@ description: "Learn how AvantiPoint Aspire pairs hosting and .NET client package
 
 The packages share a few conventions, so once you've learned one integration the others feel familiar:
 
-- **Hosting + client pairing** — a *hosting* package models and provisions a resource in your AppHost; a matching *client* package consumes it from your services via the connection string Aspire injects.
+- **Hosting and client pairing** — a hosting package models and provisions a resource in your AppHost. A matching client package reads its connection string from Aspire during local runs or from a [Worker secret](../cloudflare/guides/containers/#environment--configuration) in deployed containers.
 - **`RunAsEmulator()`** — resources target the **real** service by default (in run and deploy); call `.RunAsEmulator()` for a credential-free local dev loop backed by an emulator.
 - **Deploy-time configuration** — values that should be absent in dev but required at deploy (tokens, hostnames, production connection strings) are modeled with [deployment parameters](../extensions/deployment-parameters/).
 
