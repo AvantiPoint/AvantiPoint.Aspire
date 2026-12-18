@@ -58,7 +58,7 @@ If deployment or removal stops partway through, retry the same operation with th
 
 ## Validate an isolated deployment
 
-Use the existing nonproduction Cloudflare integration account. The **Integration** workflow uses the `integration` GitHub environment. Each run chooses a unique application name, checks for collisions before provisioning and verifies removal of its resources. Containers are billable. Never run this test against production.
+Use the Cloudflare account configured for integration tests. The **Integration** workflow uses the `integration` GitHub environment. Each run chooses a unique application name, checks for collisions before provisioning and verifies removal of its resources. Containers are billable. Never target a production application. If the account also hosts production services, review the scope of the credentials. Unique names protect against accidental collisions, but account-level write permissions can affect other services. Use short-lived tokens and restrict which GitHub branches can use them.
 
 Use **Check Dashboard API access** for a read-only diagnostic. This option takes precedence over deployment. It reports which APIs the deployment token can read and whether the additional settings exist. It cannot verify write permissions. For a live run, the account needs Containers, a Workers subdomain, Zero Trust and an existing Cloudflare login provider. The test checks for the shared provider before provisioning. Grant only read access to the organization and identity providers.
 
@@ -67,6 +67,8 @@ Use **Check Dashboard API access** for a read-only diagnostic. This option takes
 - Set `DASHBOARD_TEST_EMAIL` to the allowed test identity that can sign in through the Cloudflare provider.
 
 Select the isolated Dashboard test when starting **Integration** manually. The test checks for collisions, deploys twice at the original version and once at an upgraded version, checks anonymous and invalid requests, and exercises both a Worker and an instrumented .NET container. It checks the API's startup ID before and after a signed restart, rejects unsigned requests and replays, and checks for forwarded .NET logs, traces and metrics and native Worker logs and traces. A separate collector Worker stores only receipt flags in a Durable Object. The fixture tests direct OTLP requests separately and checks cleanup for both containers, their images, Workers, Access and exports. The scheduled Worker and R2 tests skip this deployment.
+
+After the run, verify the cleanup result before revoking temporary tokens. Delete the corresponding temporary secrets from the GitHub environment. Keep the original integration credentials in place.
 
 Select the inspection option to leave the upgraded deployment running for 15 minutes while the test generates traffic. Open the link printed in the running job. Sign in with the authorized Cloudflare account. Confirm that the Worker appears in Resources, console output includes `Dashboard isolated probe`, the API resource has a structured log containing `Dashboard API isolated probe` and a counter called `dashboard.probe.requests`, synthetic structured logs include `Cloudflare Dashboard integration`, traces include `dashboard-probe` and metrics include `dashboard.probe`. Reload and verify that the Blazor WebSocket reconnects. Try another identity in a separate browser profile and confirm denial. Let the workflow finish so it can remove the infrastructure and verify the result. A successful unattended job does not establish that interactive sign-in worked.
 

@@ -26,7 +26,9 @@ AppHost declarations beginning with `OTEL_EXPORTER_OTLP_`, plus `OTEL_SDK_DISABL
 
 [Cloudflare's native export](https://developers.cloudflare.com/workers/observability/opentelemetry-export/) sends Worker **logs and traces** over OTLP/HTTP JSON. Application metrics require separate instrumentation. Enable the [observability permissions](../../getting-started/api-tokens/#dashboard-permissions) and make sure the ingestion hostname is reachable for Cloudflare's destination validation.
 
-The integration creates account-level log and trace destinations and attaches them to eligible Workers after Wrangler deployment. It preserves additional destinations, sampling, persistence and explicit opt-outs in the Wrangler configuration. Dashboard infrastructure is excluded to avoid feeding its own activity back into itself. Set the top-level `name` in each Worker’s Wrangler configuration so deployment can identify its script. Check the per-signal settings if an individual Worker is silent.
+Before creating or updating a destination, the publisher sends empty OTLP requests directly to the ingestion route. The route must reject an anonymous request with HTTP 401 and return HTTP 200 with an empty JSON object for a valid credential. These checks do not start the Dashboard container or add telemetry. After those responses, the publisher skips Cloudflare's duplicate preflight on destination creation.
+
+The integration creates account-level log and trace destinations and attaches them to eligible Workers after Wrangler deployment. It preserves additional destinations, sampling, persistence and explicit opt-outs in the Wrangler configuration. Dashboard infrastructure is excluded to avoid feeding its own activity back into itself. Set the top-level `name` in each Worker’s Wrangler configuration so deployment can identify its script. Allow several minutes for batched delivery. Check each signal’s sampling rate, the destination's delivery status and the Dashboard for fresh records from the deployed Worker. The list of attached scripts can lag behind the actual export.
 
 ## Other OTLP exporters
 
