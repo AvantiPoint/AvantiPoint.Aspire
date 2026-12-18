@@ -193,6 +193,11 @@ internal sealed class DashboardAppHost : IDisposable
             info.Environment.Remove(key);
         info.Environment.Remove("AVP_FIXTURE_OFFLINE");
         info.Environment["NUGET_PACKAGES"] = Path.Combine(root.FullName, ".packages");
+        // Do not leave MSBuild tasks or compiler extensions loaded from the private feed
+        // in a persistent build server. Windows cannot delete a mapped assembly.
+        info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        info.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        info.Environment["UseSharedCompilation"] = "false";
         if (variables is not null)
             foreach (var pair in variables) info.Environment[pair.Key] = pair.Value;
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {executable}.");
@@ -247,5 +252,21 @@ internal sealed class DashboardAppHost : IDisposable
         throw new InvalidOperationException($"Unexpected Cloudflare registry tags for {owner}.");
     }
 
-    public void Dispose() => root.Delete(recursive: true);
+    public void Dispose()
+    {
+        // A CLI child may take a moment to release the last file handle on Windows.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                root.Delete(recursive: true);
+                return;
+            }
+            catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 5 &&
+                error is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(200 << attempt);
+            }
+        }
+    }
 }
