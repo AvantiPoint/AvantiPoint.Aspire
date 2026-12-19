@@ -9,7 +9,8 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Deployment;
 
 /// <summary>Applies the generated Worker and its single, namespace-bound container application.</summary>
 internal sealed class DashboardWorkerDeployer(
-    DashboardApiClient client, IWranglerCli wrangler, CloudflareDeployContext context, ILogger logger)
+    DashboardApiClient client, IWranglerCli wrangler, CloudflareDeployContext context, ILogger logger,
+    TimeSpan? subdomainRetryDelay = null)
 {
     private const string Owner = "CF_DASHBOARD_OWNER";
     private static readonly string[] ManagedSecrets =
@@ -126,10 +127,7 @@ internal sealed class DashboardWorkerDeployer(
 
     private async Task ConfigureRoutesAsync(string name, string? hostname, CancellationToken ct)
     {
-        var subdomain = await client.SendAsync(HttpMethod.Get, $"{Script(name)}/subdomain", null, ct).ConfigureAwait(false);
-        if (!subdomain.TryGetProperty("enabled", out var enabled) || enabled.GetBoolean() != (hostname is null) ||
-            !subdomain.TryGetProperty("previews_enabled", out var previews) || previews.ValueKind != JsonValueKind.False)
-            throw new InvalidOperationException("Could not verify the Dashboard workers.dev and preview URL settings.");
+        await WaitForSubdomainAsync(name, hostname is null, ct).ConfigureAwait(false);
         if (hostname is null) return;
 
         // Wrangler's publishCustomDomains turns both override flags on without a TTY.
@@ -146,6 +144,25 @@ internal sealed class DashboardWorkerDeployer(
             !domain.TryGetProperty("enabled", out var active) || active.ValueKind != JsonValueKind.True ||
             !domain.TryGetProperty("previews_enabled", out var preview) || preview.ValueKind != JsonValueKind.False)
             throw new InvalidOperationException("Could not verify the secured Dashboard custom domain. Check DNS and preview settings and retry.");
+    }
+
+    // The subdomain API can lag behind Wrangler. Re-read both flags together before
+    // attaching any custom domain, without replaying the deployment or changing routes.
+    private async Task WaitForSubdomainAsync(string name, bool workersDev, CancellationToken ct)
+    {
+        var expected = workersDev ? JsonValueKind.True : JsonValueKind.False;
+        for (var attempt = 0; attempt < 16; attempt++)
+        {
+            if (attempt > 0)
+                await Task.Delay(subdomainRetryDelay ?? TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+            var subdomain = await client.SendAsync(HttpMethod.Get, $"{Script(name)}/subdomain", null, ct,
+                allowNotFound: true).ConfigureAwait(false);
+            if (subdomain.ValueKind == JsonValueKind.Object &&
+                subdomain.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == expected &&
+                subdomain.TryGetProperty("previews_enabled", out var previews) && previews.ValueKind == JsonValueKind.False)
+                return;
+        }
+        throw new InvalidOperationException("Could not verify the Dashboard workers.dev and preview URL settings.");
     }
 
     private static bool IsWorkersDev(string host) => host.EndsWith(".workers.dev", StringComparison.OrdinalIgnoreCase);
