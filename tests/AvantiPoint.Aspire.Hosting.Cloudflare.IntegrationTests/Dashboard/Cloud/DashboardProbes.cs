@@ -46,20 +46,11 @@ internal static class DashboardProbes
         if (probeRoot.StatusCode != HttpStatusCode.NotFound)
             throw new InvalidOperationException("The OTLP facade exposed an unexpected browser route.");
 
-        var resource = new { attributes = new[] { new { key = "service.name", value = new { stringValue = service } } } };
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000;
-        var traceId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        var spanId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
-        var log = new { timeUnixNano = now.ToString(), traceId, spanId, body = new { stringValue = "Cloudflare Dashboard integration" } };
-        var span = new { traceId, spanId, name = "dashboard-probe", startTimeUnixNano = (now - 1_000_000).ToString(), endTimeUnixNano = now.ToString() };
-        var metric = new { name = "dashboard.probe", gauge = new { dataPoints = new[] { new { timeUnixNano = now.ToString(), asDouble = 1d } } } };
-        await SendSignalAsync("traces", new { resourceSpans = new[] { new { resource, scopeSpans = new[] { new { spans = new[] { span } } } } } });
-        await SendSignalAsync("logs", new { resourceLogs = new[] { new { resource, scopeLogs = new[] { new { logRecords = new[] { log } } } } } });
-        await SendSignalAsync("metrics", new { resourceMetrics = new[] { new { resource, scopeMetrics = new[] { new { metrics = new[] { metric } } } } } });
+        foreach (var (signal, bytes) in new DashboardOtlpSample(service).Signals())
+            await SendSignalAsync(signal, bytes);
 
-        async Task SendSignalAsync(string signal, object payload)
+        async Task SendSignalAsync(string signal, byte[] bytes)
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
             using var denied = await PostAsync("invalid");
             if (denied.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
                 throw new InvalidOperationException($"OTLP {signal} did not reject an invalid credential.");

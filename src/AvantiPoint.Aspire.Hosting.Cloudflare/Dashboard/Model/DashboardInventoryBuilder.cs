@@ -89,7 +89,11 @@ internal static class DashboardInventoryBuilder
             .ToHashSet<IResource>(ReferenceEqualityComparer.Instance);
 
         var names = container?.PublishedBindingNames;
-        if (names is null && resource is IResourceWithEnvironment)
+        if (container is { PublishedBindingNames: not null })
+        {
+            references.UnionWith(container.PublishedBindingReferences);
+        }
+        else if (resource is IResourceWithEnvironment)
         {
             // Read only unresolved keys and references. Never evaluate a connection string, parameter or expression.
             var context = new EnvironmentCallbackContext(executionContext, resource, cancellationToken: cancellationToken);
@@ -99,9 +103,7 @@ internal static class DashboardInventoryBuilder
                 await callback.Callback(context).ConfigureAwait(false);
             }
             names = [.. context.EnvironmentVariables.Keys];
-            var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            foreach (var value in context.EnvironmentVariables.Values)
-                CollectReferences(value, references, seen);
+            references.UnionWith(BindingReferences(context.EnvironmentVariables.Values, environment));
         }
 
         var entry = new DashboardResource
@@ -142,6 +144,16 @@ internal static class DashboardInventoryBuilder
                 entry.Endpoints[host] = $"https://{host}";
         }
         return entry;
+    }
+
+    internal static IReadOnlyList<IResource> BindingReferences(
+        IEnumerable<object?> values, CloudflareEnvironmentResource environment)
+    {
+        var references = new HashSet<IResource>(ReferenceEqualityComparer.Instance);
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach (var value in values)
+            CollectReferences(value, references, seen);
+        return references.Where(resource => BelongsTo(resource, environment)).ToArray();
     }
 
     private static void CollectReferences(object? value, HashSet<IResource> references, HashSet<object> seen)

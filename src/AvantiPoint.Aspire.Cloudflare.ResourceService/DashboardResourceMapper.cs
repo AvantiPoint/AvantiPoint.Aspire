@@ -21,9 +21,8 @@ internal sealed class DashboardResourceMapper(ResourceServerOptions options)
     // identity used for relationships, commands and live data lookups.
     internal string GetName(ResourceSnapshot snapshot) =>
         snapshot.Type == "Worker" &&
-        snapshot.Properties.TryGetValue("service.name", out var name) &&
-        name is { Length: > 0 and <= 253 } &&
-        name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') &&
+        snapshot.WorkerScriptName is { Length: > 0 and <= 253 } name &&
+        name[0] != '-' && name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_') &&
         !options.ContainsCredential(name) ? name : snapshot.Name;
 
     internal Resource Map(ResourceSnapshot snapshot, IReadOnlyDictionary<string, string> names)
@@ -76,6 +75,13 @@ internal sealed class DashboardResourceMapper(ResourceServerOptions options)
             result.Environment.Add(new EnvironmentVariable { Name = name, IsFromSpec = true });
         foreach (var (key, value) in snapshot.Properties.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
+            // A valid public script name can match the heuristic for opaque secrets.
+            // Only reuse the validated identity already exposed as the resource name.
+            if (key == "service.name" && snapshot.Type == "Worker")
+            {
+                AddProperty(key, result.Name, highlighted: true);
+                continue;
+            }
             if (!key.StartsWith("resource.", StringComparison.OrdinalIgnoreCase) && !SensitiveName(key))
                 AddProperty(key, Scrub(value), highlighted: true);
         }

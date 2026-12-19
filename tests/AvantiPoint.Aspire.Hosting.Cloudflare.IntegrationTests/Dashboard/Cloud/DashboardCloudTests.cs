@@ -19,6 +19,8 @@ public class DashboardCloudTests
         var token = Required("DASHBOARD_TEST_DEPLOY_TOKEN");
         var read = Required("DASHBOARD_TEST_READ_TOKEN");
         var email = Required("DASHBOARD_TEST_EMAIL");
+        var inspectWithdrawal = Environment.GetEnvironmentVariable("AVP_DASHBOARD_INSPECT_WITHDRAWAL") == "true";
+        var inspect = Environment.GetEnvironmentVariable("AVP_DASHBOARD_INSPECT") == "true";
         if (!Regex.IsMatch(account, "^[a-f0-9]{32}$") || token == read || email.Contains(','))
             throw new InvalidOperationException("Use a test account, separate scoped runtime and deployment credentials, and one test identity.");
 
@@ -82,6 +84,11 @@ public class DashboardCloudTests
             foreach (var version in new[] { "17.0.0", "17.0.0", "17.0.1" })
             {
                 Console.WriteLine($"Deployment attempt {++attempt} of 3, Dashboard {version}.");
+                // Reuse the same app and identity. Only the test allowlist changes on upgrade.
+                // No invitation or email is sent to the non-routable placeholder.
+                var withdrawn = inspectWithdrawal && attempt == 3;
+                var allowed = withdrawn ? $"{app.Name}@example.invalid" : email;
+                variables["AVP_FIXTURE_EMAIL"] = allowed;
                 variables["AVP_FIXTURE_VERSION"] = version;
                 attemptedDeployment = true;
                 var output = await app.AspireAsync("deploy", variables, ct);
@@ -94,6 +101,12 @@ public class DashboardCloudTests
                     ?? throw new InvalidOperationException("Cloudflare did not report the deployed Dashboard.");
                 if (previous is not null)
                     deployed.VerifyContinuity(previous, upgrade: version != previousVersion);
+                if (inspectWithdrawal)
+                {
+                    var policies = await api.SendAsync(HttpMethod.Get,
+                        $"access/apps/{Uri.EscapeDataString(deployed.AccessId)}/policies?per_page=20", null, ct);
+                    DashboardDeploymentSnapshot.VerifyAudience(policies, allowed);
+                }
                 previous = deployed;
                 previousVersion = version;
                 // A deployment token's visibility does not prove the companion's
@@ -111,16 +124,19 @@ public class DashboardCloudTests
                 await ReportDeliveryAsync(ct);
                 await traffic.VerifyAsync(http, account, command, ReportDeliveryAsync, ct);
                 Console.WriteLine($"Verified {version} deployment, access enforcement and authenticated OTLP ingestion.");
-                if (version == "17.0.1" && Environment.GetEnvironmentVariable("AVP_DASHBOARD_INSPECT") == "true")
+                if (inspectWithdrawal ? attempt >= 2 : inspect && attempt == 3)
                 {
                     // Keep fresh, uniquely identifiable traffic flowing for an interactive
                     // Cloudflare sign-in. Never print or automate use of an Access cookie.
                     var startup = await traffic.RequestAsync(http, ct);
                     var url = $"https://{browser}/resources";
-                    Console.WriteLine($"Open {url} with the test account. Inspection ends in 15 minutes.");
+                    var minutes = inspectWithdrawal ? 6 : 15;
+                    var notice = withdrawn ? "dashboard-withdrawal-url" : "dashboard-inspection-url";
+                    var expectation = withdrawn ? "verify denial after reauthentication" : "verify access";
+                    Console.WriteLine($"Open {url} with the test account to {expectation}. Inspection ends in {minutes} minutes.");
                     if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } temp)
-                        await File.WriteAllTextAsync(Path.Combine(temp, "dashboard-inspection-url"), url, ct);
-                    for (var sample = 0; sample < 30; sample++)
+                        await File.WriteAllTextAsync(Path.Combine(temp, notice), url, ct);
+                    for (var sample = 0; sample < minutes * 2; sample++)
                     {
                         await Task.Delay(TimeSpan.FromSeconds(30), ct);
                         var current = await traffic.RequestAsync(http, ct);

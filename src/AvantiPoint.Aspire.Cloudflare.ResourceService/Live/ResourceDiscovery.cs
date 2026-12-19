@@ -27,6 +27,7 @@ internal sealed class ResourceDiscovery(CloudflareReadClient api, LiveSettings s
             endpoints[key] = value;
         var snapshot = new ResourceSnapshot(resource.Name, resource.Type)
         {
+            WorkerScriptName = resource.Type == "Worker" ? resource.CloudflareId : null,
             Parent = resource.Parent,
             Dependencies = resource.References,
             Endpoints = endpoints,

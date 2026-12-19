@@ -23,6 +23,24 @@ internal sealed record DashboardDeploymentSnapshot(
             Required(dashboard.GetProperty("configuration"), "image"));
     }
 
+    // Verify the effective allowlist independently of the AppHost's intended configuration.
+    // Never include the policy or email in test failures.
+    public static void VerifyAudience(JsonElement policies, string expectedEmail)
+    {
+        if (policies.ValueKind == JsonValueKind.Array && policies.GetArrayLength() == 1 &&
+            policies[0] is { ValueKind: JsonValueKind.Object } policy &&
+            policy.TryGetProperty("decision", out var decision) && decision.ValueEquals("allow") &&
+            policy.TryGetProperty("include", out var rules) && rules.ValueKind == JsonValueKind.Array &&
+            rules.GetArrayLength() == 1 && rules[0].ValueKind == JsonValueKind.Object &&
+            rules[0].EnumerateObject().Count() == 1 &&
+            rules[0].TryGetProperty("email", out var email) && email.ValueKind == JsonValueKind.Object &&
+            email.TryGetProperty("email", out var address) && address.ValueKind == JsonValueKind.String &&
+            string.Equals(address.GetString(), expectedEmail, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        throw new InvalidOperationException("Cloudflare did not confirm the single expected Dashboard test identity.");
+    }
+
     public void VerifyContinuity(DashboardDeploymentSnapshot previous, bool upgrade)
     {
         if (AccessId != previous.AccessId || Dashboard != previous.Dashboard || Api != previous.Api)

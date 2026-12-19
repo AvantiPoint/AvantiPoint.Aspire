@@ -1,5 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Telemetry;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
@@ -54,10 +55,10 @@ internal static class ContainerEnvironment
 
         // An explicit OTLP destination and its authentication must be treated as a unit.
         // Never inject our shared headers into a user-selected destination, even for one signal.
-        var localExporter = context.EnvironmentVariables.TryGetValue("OTEL_EXPORTER_OTLP_ENDPOINT", out var endpoint)
-            && endpoint is string literal && Uri.TryCreate(literal, UriKind.Absolute, out var uri) && uri.IsLoopback;
-        if (localExporter)
-            names.RemoveAll(IsOtlpSetting);
+        // Discard only the local Dashboard's exporter bundle. Independent signal
+        // settings, config files and SDK opt-outs still govern deployment.
+        if (IsLocalDashboardExporter(context.EnvironmentVariables))
+            names.RemoveAll(key => key is "OTEL_EXPORTER_OTLP_ENDPOINT" or "OTEL_EXPORTER_OTLP_PROTOCOL" or "OTEL_EXPORTER_OTLP_HEADERS");
         ContainerTelemetry? telemetry = null;
         if (dashboard is { TelemetryEnabled: true, AutomaticTelemetry: true })
         {
@@ -67,7 +68,35 @@ internal static class ContainerEnvironment
                 telemetry = ContainerTelemetry.Create(dashboard.IngestionEndpoint, resource.Name,
                     dashboard.ApplicationName, dashboard.EnvironmentName);
         }
+        if (executionContext.IsPublishMode && annotation is not null)
+        {
+            // Capture dependencies while the unresolved callback results are available.
+            // The inventory must not invoke application callbacks a second time.
+            try
+            {
+                annotation.PublishedBindingReferences = annotation.Environment.DashboardOptions.Enabled
+                    ? DashboardInventoryBuilder.BindingReferences(context.EnvironmentVariables.Values, annotation.Environment)
+                    : [];
+                annotation.PublishedBindingNames = names;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                throw new InvalidOperationException($"Could not discover runtime binding references for '{resource.Name}'.");
+            }
+        }
         return new(names, enableForwardedHeaders, telemetry, dashboard?.AllowRestart == true ? annotation!.WorkerName : null, enableInMemoryRetry);
+    }
+
+    private static bool IsLocalDashboardExporter(IDictionary<string, object> variables)
+    {
+        if (!variables.TryGetValue("OTEL_EXPORTER_OTLP_ENDPOINT", out var endpoint) ||
+            endpoint is not string literal || !Uri.TryCreate(literal, UriKind.Absolute, out var uri) || !uri.IsLoopback)
+            return false;
+        if (variables.TryGetValue("OTEL_EXPORTER_OTLP_PROTOCOL", out var protocol) &&
+            protocol is not ("grpc" or "http/protobuf" or "http/json"))
+            return false;
+        return !variables.TryGetValue("OTEL_EXPORTER_OTLP_HEADERS", out var headers) ||
+            (headers is string value && value.StartsWith("x-otlp-api-key=", StringComparison.OrdinalIgnoreCase) && !value.Contains(','));
     }
 
     private static bool IsOtlpSetting(string key)

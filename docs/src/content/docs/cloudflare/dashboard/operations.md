@@ -72,6 +72,10 @@ After the run, verify the cleanup result before revoking temporary tokens. Delet
 
 Select the inspection option to leave the upgraded deployment running for 15 minutes while the test generates traffic. Open the link printed in the running job. Sign in with the authorized Cloudflare account. Confirm that the Worker appears in Resources, console output includes `Dashboard isolated probe`, the API resource has a structured log containing `Dashboard API isolated probe` and a counter called `dashboard.probe.requests`, synthetic structured logs include `Cloudflare Dashboard integration`, traces include `dashboard-probe` and metrics include `dashboard.probe`. Reload and verify that the Blazor WebSocket reconnects.
 
+For a signed-in denial check, select **Dashboard** and **Inspect withdrawal** (`inspect_withdrawal`). This replaces the usual inspection window. After the second deployment, open the first notice within six minutes and confirm the test identity can see Resources. The upgrade keeps the same application and replaces its sole allowed email with a unique address under the reserved `example.invalid` domain. Only the isolated test app changes. The workflow checks the effective allowlist before emitting each notice.
+
+When the withdrawal notice appears, reload the existing tab and retry sign-in with the same Cloudflare identity within six minutes. Confirm that Cloudflare denies the request and no resources are returned. A login prompt alone does not prove denial. Record the browser result separately from the automated policy checks. The workflow does not read your cookies or assert a browser result.
+
 To verify a restart, open a recent API structured log and note its `StartupId` property. Run **Restart** on the API from **Resources** and check the command result. Within the next few traffic samples, open a newer API log and confirm that `StartupId` changed. The test samples every 30 seconds and records the UTC time when it observes a new process. Match that observation to the command and the log timestamps. An idle eviction can also change the identifier.
 
 Try another identity in a separate browser profile and confirm denial. Let the workflow finish so it can remove the infrastructure and verify the result. A successful unattended job does not establish that interactive sign-in worked.
@@ -90,5 +94,7 @@ Try another identity in a separate browser profile and confirm denial. Let the w
 | No structured logs or traces | Check instrumentation, exporter endpoint, service name, Worker sampling, and the [automatic configuration rules](../telemetry/). Make a new request after any restart. |
 | OTLP request fails | Verify the ingestion hostname, signal path, bearer key and content type. Reduce batch size for 413. Back off on 429 or 503 and check container readiness. |
 | Restart unavailable | Verify a supported managed container, `AllowRestart`, current live metadata, the signing key and the deployed version of the application's Worker. |
+
+Changing the Access policy or session settings briefly blocks new logins to this Dashboard. The deployment verifies the app-specific block, requests revocation of the old sessions and restores only the requested allowlist. If the update stops during revocation, rerun the same deployment to resume. Unchanged settings leave existing sessions alone.
 
 When requesting help, share the operation, version, resource type and sanitized error. Keep tokens, user emails, connection strings, exported telemetry, publish directories and unredacted logs private.
