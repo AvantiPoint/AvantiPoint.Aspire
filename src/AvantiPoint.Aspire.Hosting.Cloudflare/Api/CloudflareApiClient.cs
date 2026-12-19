@@ -23,12 +23,38 @@ internal sealed class CloudflareApiClient(HttpClient httpClient, ILogger<Cloudfl
     }
 
     public async Task<TokenVerifyResult> VerifyTokenForAccountAsync(string apiToken, string accountId, CancellationToken cancellationToken = default)
+        => (await VerifyAccountCredentialAsync(apiToken, accountId, pagesOnly: false, cancellationToken).ConfigureAwait(false))!;
+
+    // Null denotes a successful Pages-only probe. It is deliberately not an active API token result.
+    internal async Task<TokenVerifyResult?> VerifyAccountCredentialAsync(string apiToken, string accountId, bool pagesOnly, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
         using var request = CreateRequest(HttpMethod.Get, $"accounts/{Uri.EscapeDataString(accountId)}/tokens/verify", apiToken);
         using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         // User and account tokens have separate verification endpoints. Only try the user
         // endpoint on an authentication rejection. Never fall back on an inactive result.
+        if (pagesOnly && await IsOAuthRejectionAsync(response, cancellationToken).ConfigureAwait(false))
+        {
+            using var userRequest = CreateRequest(HttpMethod.Get, "user/tokens/verify", apiToken);
+            using var user = await httpClient.SendAsync(userRequest, cancellationToken).ConfigureAwait(false);
+            if (!await IsOAuthRejectionAsync(user, cancellationToken).ConfigureAwait(false))
+            {
+                return await ReadVerificationAsync(user, cancellationToken).ConfigureAwait(false);
+            }
+
+            // Wrangler OAuth bearer credentials are accepted by Pages but not by either API-token
+            // verification endpoint. Authenticate against this account. Pages still enforces writes.
+            using var probe = CreateRequest(HttpMethod.Get, $"accounts/{Uri.EscapeDataString(accountId)}/pages/projects?per_page=1", apiToken);
+            using var pages = await httpClient.SendAsync(probe, cancellationToken).ConfigureAwait(false);
+            var envelope = await ReadEnvelopeAsync<object[]>(pages, cancellationToken).ConfigureAwait(false);
+            if (pages.StatusCode != HttpStatusCode.OK || !envelope.Success || envelope.Result is null || envelope.Errors is not { Count: 0 })
+            {
+                throw new CloudflareApiException($"Cloudflare Pages account verification failed (HTTP {(int)pages.StatusCode}). Check the credential and account ID.");
+            }
+
+            return null;
+        }
+
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             return await VerifyTokenAsync(apiToken, cancellationToken).ConfigureAwait(false);
@@ -37,16 +63,22 @@ internal sealed class CloudflareApiClient(HttpClient httpClient, ILogger<Cloudfl
         return await ReadVerificationAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task<bool> IsOAuthRejectionAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        => response.StatusCode == HttpStatusCode.Unauthorized &&
+            await ReadEnvelopeAsync<TokenVerifyResult>(response, cancellationToken).ConfigureAwait(false)
+                is { Success: false, Result: null, Errors: [{ Code: 1000 }] };
+
     private static async Task<TokenVerifyResult> ReadVerificationAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        var envelope = await ReadEnvelopeAsync<TokenVerifyResult>(response, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode || !envelope.Success || envelope.Result is null)
+        if (!response.IsSuccessStatusCode ||
+            await ReadEnvelopeAsync<TokenVerifyResult>(response, cancellationToken).ConfigureAwait(false)
+                is not { Success: true, Result: { } result })
         {
             // Avoid copying untrusted credential-related response text into deployment logs.
             throw new CloudflareApiException($"Cloudflare token verification failed (HTTP {(int)response.StatusCode}). Check the API token and account ID.");
         }
 
-        return envelope.Result;
+        return result;
     }
 
     public async Task<R2Bucket> CreateR2BucketAsync(string apiToken, string accountId, CreateR2BucketRequest body, CancellationToken cancellationToken = default)

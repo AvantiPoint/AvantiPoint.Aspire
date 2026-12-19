@@ -14,6 +14,7 @@ internal sealed class CloudflarePagesAnnotation(CloudflareEnvironmentResource en
     public required string OutputDirectory { get; init; }
     public required string Branch { get; init; }
     public required string BuildCommand { get; init; }
+    public bool BuildOnDeploy { get; init; }
     public bool SkipBuild { get; init; }
 
     /// <summary>The app's working directory (where the build runs and the output dir is rooted).</summary>

@@ -10,6 +10,8 @@ Hosting and .NET client integrations for modeling, provisioning and deploying Cl
 
 See the [service overview](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/getting-started/introduction/) for supported resources and emulator behavior. The project is under active development. Preflight verifies token activeness; service APIs enforce permissions during provisioning and deployment.
 
+[Deploy to Azure and Cloudflare together](samples/hybrid/README.md) with one `aspire deploy` command. The sample deploys a .NET 11 API to Azure Container Apps and builds an Astro site for Cloudflare Pages using the API's public HTTPS URL.
+
 ## Packages
 
 | Package | Description |

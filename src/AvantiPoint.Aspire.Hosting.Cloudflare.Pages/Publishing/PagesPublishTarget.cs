@@ -9,22 +9,24 @@ using Microsoft.Extensions.Logging;
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Pages.Publishing;
 
 /// <summary>
-/// Publish target for Cloudflare Pages. During publish it runs the JS app's build; during deploy it
+/// Publish target for Cloudflare Pages. By default it builds the JS app during publish. During deploy it
 /// uploads the build output with <c>wrangler pages deploy</c>, creating the Pages project if needed.
 /// </summary>
 internal sealed class PagesPublishTarget(ILogger<PagesPublishTarget> logger, IWranglerCli wrangler) : ICloudflarePublishTarget
 {
     public bool CanHandle(IResource resource) => resource.Annotations.OfType<CloudflarePagesAnnotation>().Any();
 
-    public async Task GenerateArtifactsAsync(CloudflarePublishContext context, IResource resource, CancellationToken cancellationToken)
+    public Task GenerateArtifactsAsync(CloudflarePublishContext context, IResource resource, CancellationToken cancellationToken)
     {
         var annotation = GetAnnotation(resource);
-        if (annotation.SkipBuild)
-        {
-            return;
-        }
+        return annotation.SkipBuild || annotation.BuildOnDeploy
+            ? Task.CompletedTask
+            : BuildAsync(annotation, resource, context.Services, cancellationToken);
+    }
 
-        var environment = await PagesBuildEnvironment.ResolveAsync(resource, context.Services, logger, cancellationToken).ConfigureAwait(false);
+    private async Task BuildAsync(CloudflarePagesAnnotation annotation, IResource resource, IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var environment = await PagesBuildEnvironment.ResolveAsync(resource, services, logger, cancellationToken).ConfigureAwait(false);
         var (file, args) = SplitCommand(annotation.BuildCommand);
         logger.LogInformation("Building Pages app '{Resource}' with '{Command}'...", resource.Name, annotation.BuildCommand);
 
@@ -41,6 +43,10 @@ internal sealed class PagesPublishTarget(ILogger<PagesPublishTarget> logger, IWr
     public async Task DeployAsync(CloudflareDeployContext context, IResource resource, CancellationToken cancellationToken)
     {
         var annotation = GetAnnotation(resource);
+        if (annotation.BuildOnDeploy && !annotation.SkipBuild)
+        {
+            await BuildAsync(annotation, resource, context.Services, cancellationToken).ConfigureAwait(false);
+        }
 
         await EnsureProjectAsync(context, annotation, cancellationToken).ConfigureAwait(false);
 
