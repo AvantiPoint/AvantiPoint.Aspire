@@ -25,6 +25,8 @@ internal static class WranglerContainerConfigGenerator
         {
             ["name"] = annotation.WorkerName,
             ["main"] = "worker.js",
+            // Non-secret string bindings are configured on the Worker, outside this file.
+            ["keep_vars"] = true,
             ["compatibility_date"] = annotation.CompatibilityDate,
             ["containers"] = new object[] { container },
             ["durable_objects"] = new Dictionary<string, object?>

@@ -1,6 +1,6 @@
 # Security
 
-Do not post API tokens, passwords, R2 keys, connection strings or exploit details in public issues. Generated Worker/publish artifacts may embed resolved credentials in plaintext. Do not attach these artifacts or unredacted logs to issues or pull requests. Rotate any exposed credentials.
+Do not post API tokens, passwords, R2 keys, connection strings or exploit details in public issues. Configure sensitive Cloudflare Container settings as Worker secrets. Earlier releases could embed resolved values in generated Worker code. Keep publish artifacts and unredacted logs private, including output retained by CI. Rotate any exposed credentials.
 
 ## Reporting vulnerabilities
 

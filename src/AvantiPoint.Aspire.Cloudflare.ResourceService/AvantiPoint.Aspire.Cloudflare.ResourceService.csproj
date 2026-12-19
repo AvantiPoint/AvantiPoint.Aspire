@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.AspNetCore.Server" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <Protobuf Include="Proto/dashboard_service.proto" GrpcServices="Both" Access="Internal" />
+    <None Update="Proto/LICENSE.TXT" CopyToPublishDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="AvantiPoint.Aspire.Cloudflare.ResourceService.Tests" />
+  </ItemGroup>
+</Project>

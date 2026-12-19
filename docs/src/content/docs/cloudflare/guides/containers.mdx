@@ -16,7 +16,7 @@ Deploy a .NET project as a [Cloudflare Container](https://developers.cloudflare.
 ```csharp
 builder.AddCloudflareEnvironment();
 
-builder.AddProject<Projects.Api>("api")
+builder.AddDotnetProject("api", "../Api/Api.csproj")
     .PublishAsCloudflareContainer();
 ```
 
@@ -25,7 +25,7 @@ builder.AddProject<Projects.Api>("api")
 
 ```typescript
 await builder.addCloudflareEnvironment();
-await builder.addProject('api', '../Api/Api.csproj').publishAsCloudflareContainer();
+await builder.addDotnetProject('api', '../Api/Api.csproj').publishAsCloudflareContainer();
 ```
 
 </TabItem>
@@ -82,16 +82,38 @@ await api.publishAsCloudflareContainer({
 - **wrangler** installed — see [How wrangler authenticates](../../getting-started/wrangler/).
 - API token with *Workers Scripts: Edit* — see [API Tokens](../../getting-started/api-tokens/).
 
+## Dashboard integration
+
+The [hosted Aspire Dashboard](../../dashboard/deployment/) can configure [OTLP for your API](../../dashboard/telemetry/) automatically. Enable instrumentation in your service. The generated Worker manages the `ASPIRE_CF_OTLP_TOKEN` secret for automatic ingestion and `ASPIRE_CF_RESTART_KEY` for [optional restart](../../dashboard/resources/#optional-container-restart). Reserve these names for the integration.
+
+### Destroying a container
+
+For containers with automatic telemetry or signed restarts, the publisher stores an `ASPIRE_CF_OWNER_…` secret marker on the Worker. Keep the same account, application name, environment name and Worker name for [`aspire destroy`](../../dashboard/operations/#cleanup). The integration checks the marker and the Worker's local Durable Object binding before deleting the linked container application. It then removes image tags attributable to the Worker's versions and deletes the Worker without forcing removal. Shared repositories and tags of unknown origin are preserved. If cleanup stops after deleting the application, leave the Worker in place and retry with the same settings.
+
+If you supply your own OTLP endpoint and credentials, the publisher may skip automatic instrumentation. For a deployment that manages its own telemetry, make that choice explicit and keep it through deployment and teardown.
+
+```csharp
+builder.AddCloudflareEnvironment().WithDashboard(options =>
+{
+    options.AutomaticTelemetry = false;
+    options.AllowRestart = false;
+});
+```
+
+These settings apply to all application containers in the environment. Unenrolled containers use the existing Wrangler Worker deletion path. Verify the target account, Worker, container application and image repository before teardown. Check the Cloudflare console afterward for remaining applications or images and remove only artifacts you own.
+
+A standalone destroy cannot infer past OTLP overrides. If automatic enrollment is enabled and the marker is missing or belongs to a different deployment, cleanup stops. Check the original AppHost and Cloudflare bindings. Never add a replacement marker or disable ownership checks to bypass a conflict. For a legacy or manually instrumented Worker without a marker, establish ownership independently before using its original deployment process to clean up.
+
 ## Environment & configuration
 
-The project's resolved environment variables — connection strings from `WithReference`, anything from `WithEnvironment` — are injected into the container via the Worker's `envVars`, so your app reads its configuration exactly as it does locally. Local-only variables (OpenTelemetry endpoints, service-discovery URLs, the local listen URL) are filtered out.
+The publisher discovers runtime binding names from `WithReference` and `WithEnvironment` without embedding their values in generated Worker code. Configure each name on the target Worker as a Cloudflare secret or non-secret string binding, as appropriate. Local-only variables (OpenTelemetry endpoints, service-discovery URLs, and the local listen URL) are filtered out. The generated Linux runtime image currently supports ASP.NET Core applications targeting `net10.0`.
 
 <Tabs syncKey="apphost-language">
 <TabItem label="C#">
 
 ```csharp
-builder.AddProject<Projects.Api>("api")
-    .WithReference(uploads)               // an R2 bucket — its connection string is injected
+builder.AddDotnetProject("api", "../Api/Api.csproj")
+    .WithReference(uploads)               // an R2 bucket — the deployed Worker supplies its connection setting
     .WithEnvironment("FEATURE_FLAG", "on")
     .PublishAsCloudflareContainer();
 ```
@@ -100,7 +122,7 @@ builder.AddProject<Projects.Api>("api")
 <TabItem label="TypeScript">
 
 ```typescript
-await builder.addProject('api', '../Api/Api.csproj')
+await builder.addDotnetProject('api', '../Api/Api.csproj')
     .withReference(uploads)
     .withEnvironment('FEATURE_FLAG', 'on')
     .publishAsCloudflareContainer();
@@ -109,10 +131,23 @@ await builder.addProject('api', '../Api/Api.csproj')
 </TabItem>
 </Tabs>
 
-At deploy, the R2 connection string resolves to the **real** R2 endpoint and credentials, so the container reaches R2 in production with no code change.
+For this example, configure both settings on the Worker that fronts the container. Open **Workers & Pages**, choose the Worker and go to **Settings → Variables and Secrets**.
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `ConnectionStrings__uploads` | Secret | The full [R2 connection string](../../getting-started/r2-credentials/#configure-the-worker-secret) for the production bucket |
+| `FEATURE_FLAG` | Text | `on`, or the desired runtime value |
+
+Save and deploy those changes. The generated Wrangler configuration sets [`keep_vars`](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth) so redeploying preserves dashboard variables. Changing a local literal in `WithEnvironment` does not update the corresponding Worker variable.
+
+You can also set the secret interactively from the directory containing the generated `wrangler.jsonc`. Check the target account and Worker name first. [Wrangler deploys a new Worker version immediately](https://developers.cloudflare.com/workers/configuration/secrets/#via-wrangler) when you run this command.
+
+```bash
+wrangler secret put ConnectionStrings__uploads
+```
 
 :::note
-Values are resolved at deploy time and embedded in the generated Worker (which Cloudflare stores privately per account). Set deploy credentials (`CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) before `aspire deploy` so they resolve. Generated Worker files can contain credentials in plaintext. Keep publish output private; never attach generated Worker artifacts, `.aspire` output, or unredacted logs to issues or pull requests. Promoting secret values to Cloudflare Worker secrets is a planned enhancement.
+The Worker rejects missing or non-string settings before it starts the container. A native R2 bucket binding cannot substitute for an S3 connection string. Set up existing Workers before upgrading. For a new Worker, deploy to an isolated hostname, configure its bindings and verify a request before moving production traffic. See [Upgrade to Aspire 17](../../getting-started/upgrade-to-aspire-17/).
 :::
 
 
@@ -125,7 +160,7 @@ Values are resolved at deploy time and embedded in the generated Worker (which C
 var zone = builder.AddDeploymentParameter("zone-id");
 var host = builder.AddDeploymentParameter("api-hostname");
 
-builder.AddProject<Projects.Api>("api")
+builder.AddDotnetProject("api", "../Api/Api.csproj")
     .PublishAsCloudflareContainer()
     .WithCustomDomain(host, zone);
 ```
@@ -136,7 +171,7 @@ builder.AddProject<Projects.Api>("api")
 ```typescript
 const zone = await builder.addDeploymentParameter('zone-id');
 const host = await builder.addDeploymentParameter('api-hostname');
-await builder.addProject('api', '../Api/Api.csproj')
+await builder.addDotnetProject('api', '../Api/Api.csproj')
     .publishAsCloudflareContainer()
     .withCustomDomainParameters(host, zone);
 ```

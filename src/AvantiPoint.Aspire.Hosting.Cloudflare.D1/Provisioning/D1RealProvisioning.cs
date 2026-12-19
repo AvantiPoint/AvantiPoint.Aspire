@@ -62,7 +62,7 @@ internal static class D1RealProvisioning
         var token = await environment.ApiToken.GetValueAsync(cancellationToken).ConfigureAwait(false) ?? string.Empty;
         var accountId = await environment.AccountId.GetValueAsync(cancellationToken).ConfigureAwait(false) ?? string.Empty;
 
-        await validator.ValidateAsync(token, environment.RequiredScopes, cancellationToken).ConfigureAwait(false);
+        await validator.ValidateAsync(token, accountId, environment.RequiredScopes, cancellationToken).ConfigureAwait(false);
 
         foreach (var database in realDatabases)
         {

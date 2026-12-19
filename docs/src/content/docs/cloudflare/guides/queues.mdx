@@ -38,18 +38,24 @@ const jobs = await builder.addQueue('jobs').runAsEmulator();
 <TabItem label="C#">
 
 ```csharp
-builder.AddProject<Projects.Api>("api").WithReference(jobs);
+builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(jobs);
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-await builder.addProject('api', '../Api/Api.csproj').withReference(jobs);
+await builder.addDotnetProject('api', '../Api/Api.csproj').withReference(jobs);
 ```
 
 </TabItem>
 </Tabs>
+
+When deploying this service as a [Cloudflare Container](../containers/#environment--configuration), set the Worker secret `ConnectionStrings__jobs` to the full production connection string. Replace the placeholders with your settings and a scoped runtime token.
+
+```text
+Provider=Queues;AccountId=<id>;Queue=<queue-name>;Token=<token>
+```
 
 ## Use it (client)
 
@@ -95,5 +101,5 @@ Pulling against **real** Queues requires the queue to have an [HTTP pull consume
 
 ## Credentials
 
-- **API token**: needs *Queues: Edit* — see [API Tokens](../../getting-started/api-tokens/). The client reuses the environment's token by default; scope it with `.WithAccessToken(parameter)` if you prefer.
+- **API token**: needs *Queues: Edit* — see [API Tokens](../../getting-started/api-tokens/). For local access to Cloudflare, `.WithAccessToken(parameter)` overrides the environment token. Deployed containers use the token in their Worker secret.
 - **Local dev with `.RunAsEmulator()`:** none.

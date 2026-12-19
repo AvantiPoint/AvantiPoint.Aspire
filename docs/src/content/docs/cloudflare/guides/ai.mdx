@@ -112,18 +112,26 @@ const ai = await builder.addCloudflareAI('ai', {
 <TabItem label="C#">
 
 ```csharp
-builder.AddProject<Projects.Api>("api").WithReference(ai);
+builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(ai);
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-await builder.addProject('api', '../Api/Api.csproj').withReference(ai);
+await builder.addDotnetProject('api', '../Api/Api.csproj').withReference(ai);
 ```
 
 </TabItem>
 </Tabs>
+
+When deploying this service as a [Cloudflare Container](../containers/#environment--configuration), set the Worker secret `ConnectionStrings__ai` to the full production connection string. Replace the placeholders with your settings and a scoped runtime token.
+
+```text
+Provider=WorkersAI;Endpoint=https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1;Key=<token>;ChatModel=<chat-model>;EmbeddingModel=<embedding-model>
+```
+
+With AI Gateway, use `Provider=AIGateway`, the endpoint `https://gateway.ai.cloudflare.com/v1/<id>/<gateway>/compat` and provider-prefixed model IDs such as `workers-ai/@cf/meta/llama-3.1-8b-instruct`.
 
 ## Use it (client)
 
@@ -152,7 +160,7 @@ app.MapPost("/embed", async (IEmbeddingGenerator<string, Embedding<float>> embed
 
 ## How the endpoint is chosen
 
-The client reads the connection string the AppHost injects:
+The client selects the endpoint from the configured connection string.
 
 | `Provider` | Endpoint | When |
 | --- | --- | --- |
@@ -164,5 +172,5 @@ All three are OpenAI-compatible, so the `OpenAI`-backed `IChatClient`/`IEmbeddin
 
 ## Credentials
 
-- **API token** (runtime + gateway provisioning): needs *Workers AI: Read* (and *AI Gateway: Edit* if you use a gateway) — see [API Tokens](../../getting-started/api-tokens/). By default the client reuses the environment's Cloudflare API token; scope it with `.WithAccessToken(parameter)` if you prefer.
+- **API token** (runtime + gateway provisioning): needs *Workers AI: Read* (and *AI Gateway: Edit* if you use a gateway) — see [API Tokens](../../getting-started/api-tokens/). For local access to Cloudflare, `.WithAccessToken(parameter)` overrides the environment token. Deployed containers use the token in their Worker secret.
 - **Local dev with `.RunAsEmulator()`:** none — Ollama runs locally with no key.

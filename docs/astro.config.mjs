@@ -32,11 +32,21 @@ export default defineConfig({
               items: [
                 'cloudflare/getting-started/introduction',
                 'cloudflare/getting-started/prerequisites',
+                'cloudflare/getting-started/upgrade-to-aspire-17',
                 'cloudflare/getting-started/account-and-zone-ids',
                 'cloudflare/getting-started/api-tokens',
                 'cloudflare/getting-started/r2-credentials',
                 'cloudflare/getting-started/wrangler',
                 'cloudflare/getting-started/quickstart',
+              ],
+            },
+            {
+              label: 'Aspire Dashboard',
+              items: [
+                'cloudflare/dashboard/deployment',
+                'cloudflare/dashboard/resources',
+                'cloudflare/dashboard/telemetry',
+                'cloudflare/dashboard/operations',
               ],
             },
             {

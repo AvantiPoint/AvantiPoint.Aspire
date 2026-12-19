@@ -51,7 +51,7 @@ public class CloudflarePublishingTests
             """, ct);
 
         var builder = DistributedApplication.CreateBuilder(["--operation", "publish", "--output-path", directory]);
-        var environment = builder.AddCloudflareEnvironment();
+        var environment = builder.AddCloudflareEnvironment().WithDashboard(false);
         var bucket = environment.AddR2Bucket("uploads", bucketName: name).RunAsEmulator().AllowDeletion();
         builder.AddCloudflareWorker(name, directory);
         Assert.False(bucket.Resource.UseEmulator);
@@ -126,22 +126,36 @@ public class CloudflarePublishingTests
                         using var response = await accountHttp.DeleteAsync($"accounts/{CloudflareAccount.AccountId}/workers/scripts/{name}", fallbackCt);
                         Assert.True(response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound,
                             $"Could not remove integration Worker (HTTP {(int)response.StatusCode}).");
-                        using var absentWorker = await accountHttp.GetAsync($"accounts/{CloudflareAccount.AccountId}/workers/scripts/{name}", fallbackCt);
-                        Assert.Equal(HttpStatusCode.NotFound, absentWorker.StatusCode);
+                        await VerifyWorkerRemovedAsync(accountHttp, name, fallbackCt);
                     }
                     finally
                     {
                         using var bucketTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
                         await api.DeleteR2BucketAsync(CloudflareAccount.Token!, CloudflareAccount.AccountId!, name, bucketTimeout.Token);
                         Assert.Null(await api.GetR2BucketAsync(CloudflareAccount.Token!, CloudflareAccount.AccountId!, name, bucketTimeout.Token));
-                        Console.WriteLine($"Cleanup verified for integration resource '{name}'.");
                     }
+                    Console.WriteLine($"Worker and R2 cleanup verified for integration resource '{name}'.");
                 }
             }
             finally
             {
                 Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    private static async Task VerifyWorkerRemovedAsync(HttpClient accountHttp, string name, CancellationToken cancellationToken)
+    {
+        // Deletion can succeed before the script read endpoint reflects the change.
+        // Retry only a still-visible script. Authorization and other API errors must fail immediately.
+        for (var attempt = 0; ; attempt++)
+        {
+            using var response = await accountHttp.GetAsync($"accounts/{CloudflareAccount.AccountId}/workers/scripts/{name}", cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return;
+            Assert.True(response.IsSuccessStatusCode && attempt < 15,
+                $"Worker '{name}' deletion could not be verified (HTTP {(int)response.StatusCode}).");
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
         }
     }
 

@@ -65,20 +65,26 @@ await builder.addD1Database('catalog', { databaseName: 'catalog-prod' })
 <TabItem label="C#">
 
 ```csharp
-builder.AddProject<Projects.Api>("api").WithReference(catalog);
+builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(catalog);
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-await builder.addProject('api', '../Api/Api.csproj').withReference(catalog);
+await builder.addDotnetProject('api', '../Api/Api.csproj').withReference(catalog);
 ```
 
 </TabItem>
 </Tabs>
 
-This injects the D1 connection string into the service — `Provider=Sqlite;Data Source=...` locally, or `Provider=D1;AccountId=...;Database=...;Token=...` in production.
+During local runs with the emulator, Aspire supplies a SQLite connection string.
+
+When deploying this service as a [Cloudflare Container](../containers/#environment--configuration), set the Worker secret `ConnectionStrings__catalog` to the full production connection string. Replace the placeholders with your settings and a scoped runtime token.
+
+```text
+Provider=D1;AccountId=<id>;Database=<database-name>;Token=<token>
+```
 
 ## Use it (client)
 
@@ -121,7 +127,7 @@ await d1.BatchAsync(
 
 ## How the backend is chosen
 
-The client reads the `Provider` from the connection string the AppHost injects:
+The `Provider` in the configured connection string selects the backend.
 
 | `Provider` | Backend | When |
 | --- | --- | --- |
@@ -132,5 +138,5 @@ The HTTP backend resolves the database id from its name on first use, so you nev
 
 ## Credentials
 
-- **API token** (provisioning + runtime HTTP access): needs *D1: Edit* — see [API Tokens](../../getting-started/api-tokens/). By default the client reuses the environment's Cloudflare API token; scope it to just D1 with `.WithAccessToken(parameter)` on the database if you prefer.
+- **API token** (provisioning + runtime HTTP access): needs *D1: Edit* — see [API Tokens](../../getting-started/api-tokens/). For local access to Cloudflare, `.WithAccessToken(parameter)` overrides the environment token. Deployed containers use the token in their Worker secret.
 - **Local dev with `.RunAsEmulator()`:** none — it's a plain SQLite file.

@@ -1,6 +1,7 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Hyperdrive;
 
@@ -11,8 +12,10 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Hyperdrive;
 /// <b>production</b> connection string — never the local dev container.
 /// </summary>
 [AspireExport]
-public sealed class HyperdriveResource : Resource, ICloudflareResource
+public sealed class HyperdriveResource : Resource, ICloudflareResource, IDashboardMetadata
 {
+    (string Type, string? Id) IDashboardMetadata.Identity => ("Hyperdrive", Name);
+
     internal HyperdriveResource(string name, CloudflareEnvironmentResource environment, ReferenceExpression productionConnectionString)
         : base(name)
     {

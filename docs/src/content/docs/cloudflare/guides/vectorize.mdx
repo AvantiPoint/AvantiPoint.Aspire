@@ -45,18 +45,24 @@ Supported metrics: `Cosine` (default), `Euclidean`, `DotProduct`.
 <TabItem label="C#">
 
 ```csharp
-builder.AddProject<Projects.Api>("api").WithReference(docs);
+builder.AddDotnetProject("api", "../Api/Api.csproj").WithReference(docs);
 ```
 
 </TabItem>
 <TabItem label="TypeScript">
 
 ```typescript
-await builder.addProject('api', '../Api/Api.csproj').withReference(docs);
+await builder.addDotnetProject('api', '../Api/Api.csproj').withReference(docs);
 ```
 
 </TabItem>
 </Tabs>
+
+When deploying this service as a [Cloudflare Container](../containers/#environment--configuration), set the Worker secret `ConnectionStrings__docs` to the full production connection string. Replace the placeholders with your settings and a scoped runtime token.
+
+```text
+Provider=Vectorize;AccountId=<id>;Index=<index-name>;Dimensions=768;Metric=cosine;Token=<token>
+```
 
 ## Use it (client)
 
@@ -100,5 +106,5 @@ Real Vectorize mutations (upsert/delete) are **asynchronous (eventually consiste
 
 ## Credentials
 
-- **API token**: needs *Vectorize: Edit* — see [API Tokens](../../getting-started/api-tokens/). By default the client reuses the environment's Cloudflare API token; scope it with `.WithAccessToken(parameter)` if you prefer.
+- **API token**: needs *Vectorize: Edit* — see [API Tokens](../../getting-started/api-tokens/). For local access to Cloudflare, `.WithAccessToken(parameter)` overrides the environment token. Deployed containers use the token in their Worker secret.
 - **Local dev with `.RunAsEmulator()`:** none.

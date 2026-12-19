@@ -1,6 +1,7 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.AI;
 
@@ -12,8 +13,10 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.AI;
 /// connection string into a <c>Microsoft.Extensions.AI</c> <c>IChatClient</c>/<c>IEmbeddingGenerator</c>.
 /// </summary>
 [AspireExport]
-public sealed class CloudflareAIResource : Resource, IResourceWithConnectionString, IResourceWithWaitSupport, ICloudflareResource
+public sealed class CloudflareAIResource : Resource, IResourceWithConnectionString, IResourceWithWaitSupport, ICloudflareResource, IDashboardMetadata
 {
+    (string Type, string? Id) IDashboardMetadata.Identity => string.IsNullOrWhiteSpace(Options.GatewayId) ? ("WorkersAI", null) : ("AIGateway", Options.GatewayId);
+
     internal CloudflareAIResource(string name, CloudflareEnvironmentResource environment, CloudflareAIOptions options)
         : base(name)
     {

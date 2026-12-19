@@ -10,8 +10,15 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Api;
 /// </summary>
 public interface ICloudflareApiClient
 {
-    /// <summary>Calls <c>GET /user/tokens/verify</c>. Throws if the token is invalid/inactive.</summary>
+    /// <summary>Verifies a user-owned token and returns its status.</summary>
     Task<TokenVerifyResult> VerifyTokenAsync(string apiToken, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Verifies a token for the specified account, accepting both account-owned and user-owned tokens.
+    /// Custom clients implementing only the original method retain their user-token behavior.
+    /// </summary>
+    Task<TokenVerifyResult> VerifyTokenForAccountAsync(string apiToken, string accountId, CancellationToken cancellationToken = default)
+        => VerifyTokenAsync(apiToken, cancellationToken);
 
     /// <summary>
     /// Creates an R2 bucket. Idempotent: if the bucket already exists it is returned as-is.

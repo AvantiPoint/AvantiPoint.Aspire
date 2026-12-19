@@ -38,7 +38,7 @@ public sealed class CloudflareApiMessage
     public string Message { get; init; } = string.Empty;
 }
 
-/// <summary>Result of <c>GET /user/tokens/verify</c>.</summary>
+/// <summary>Verification result for a user-owned or account-owned Cloudflare API token.</summary>
 public sealed class TokenVerifyResult
 {
     [JsonPropertyName("id")]

@@ -20,7 +20,7 @@ var zone    = builder.AddDeploymentParameter("zone-id");
 var apiHost = builder.AddDeploymentParameter("api-hostname");
 var webHost = builder.AddDeploymentParameter("web-hostname");
 
-var api = builder.AddProject<Projects.Api>("api")
+var api = builder.AddDotnetProject("api", "../Api/Api.csproj")
     .PublishAsCloudflareContainer()
     .WithCustomDomain(apiHost, zone);
 
@@ -36,7 +36,7 @@ builder.AddViteApp("web", "../web")
 const zone = await builder.addDeploymentParameter('zone-id');
 const apiHost = await builder.addDeploymentParameter('api-hostname');
 const webHost = await builder.addDeploymentParameter('web-hostname');
-const api = await builder.addProject('api', '../Api/Api.csproj')
+const api = await builder.addDotnetProject('api', '../Api/Api.csproj')
     .publishAsCloudflareContainer()
     .withCustomDomainParameters(apiHost, zone);
 await builder.addViteApp('web', '../web')
@@ -54,6 +54,8 @@ Literal overloads — `WithCustomDomain("api.example.com", "<zone-id>")` — als
 :::
 
 `WithCustomDomain` is repeatable — call it multiple times to attach multiple hostnames.
+
+For the hosted Aspire Dashboard, use [`WithDashboardDomain`](../../dashboard/deployment/#custom-hostnames) to keep authenticated browser access separate from OTLP ingestion.
 
 ## What happens at deploy
 

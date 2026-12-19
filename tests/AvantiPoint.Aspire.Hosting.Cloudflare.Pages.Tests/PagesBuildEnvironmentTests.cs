@@ -54,6 +54,22 @@ public class PagesBuildEnvironmentTests
         }
     }
 
+    [Theory]
+    [InlineData("""{"config":{"enabled":true,"text":"a & b"}}""")]
+    [InlineData("literal {0}, {{template}}, and {unmatched")]
+    public async Task Reference_arguments_preserve_literal_braces_and_apply_uri_format_once(string value)
+    {
+        var builder = DistributedApplication.CreateBuilder([]);
+        var parameter = builder.AddParameter("build-value", () => value);
+        var web = builder.AddViteApp("web", AppContext.BaseDirectory)
+            .WithEnvironment("BUILD_VALUE", ReferenceExpression.Create($"raw={parameter}&encoded={parameter:uri}"));
+        using var services = new ServiceCollection().BuildServiceProvider();
+
+        var resolved = await PagesBuildEnvironment.ResolveAsync(web.Resource, services, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        Assert.Equal($"raw={value}&encoded={Uri.EscapeDataString(value)}", resolved["BUILD_VALUE"]);
+    }
+
     [Fact]
     public async Task Endpoint_without_production_hostname_fails_before_build()
     {

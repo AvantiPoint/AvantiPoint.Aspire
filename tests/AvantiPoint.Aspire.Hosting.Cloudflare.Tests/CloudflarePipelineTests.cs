@@ -26,11 +26,27 @@ public class CloudflarePipelineTests
 
         var steps = CloudflarePipelineSteps.CreateSteps(env).ToList();
 
-        Assert.Equal(4, steps.Count);
+        Assert.Equal(5, steps.Count);
+        Assert.Contains(steps, s => s.Name == CloudflarePipelineSteps.DestroyDashboardStepName(env));
         Assert.Contains(steps, s => s.Name == CloudflarePipelineSteps.ValidateTokenStepName(env));
         Assert.Contains(steps, s => s.Name == CloudflarePipelineSteps.PublishStepName(env));
         Assert.Contains(steps, s => s.Name == CloudflarePipelineSteps.DeployStepName(env));
         Assert.Contains(steps, s => s.Name == CloudflarePipelineSteps.DestroyStepName(env));
+    }
+
+    [Fact]
+    public void Dashboard_cleanup_is_explicit_and_independent_of_application_destroy()
+    {
+        var builder = DistributedApplication.CreateBuilder([]);
+        var environment = builder.AddCloudflareEnvironment("cf");
+        var steps = CloudflarePipelineSteps.CreateSteps(environment.Resource).ToList();
+        var cleanup = steps.Single(step => step.Name == "cloudflare-destroy-dashboard-cf");
+        Assert.Equal([CloudflarePipelineSteps.ValidateTokenStepName(environment.Resource)], cleanup.DependsOnSteps);
+        Assert.Empty(cleanup.RequiredBySteps);
+        Assert.DoesNotContain(steps, step => step.DependsOnSteps.Contains(cleanup.Name));
+
+        environment.WithDashboard(false);
+        Assert.DoesNotContain(CloudflarePipelineSteps.CreateSteps(environment.Resource), step => step.Name == cleanup.Name);
     }
 
     [Fact]

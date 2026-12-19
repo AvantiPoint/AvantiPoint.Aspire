@@ -1,8 +1,11 @@
 using System.Text.Json;
 using Aspire.Hosting;
+using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.D1;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing.Generators;
+using AvantiPoint.Aspire.Hosting.Cloudflare.R2;
 using Xunit;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Tests;
@@ -42,52 +45,118 @@ public class ContainerGeneratorTests
     [Fact]
     public void Worker_Extends_Container_And_Forwards()
     {
-        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", new Dictionary<string, string>());
+        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", new([], false));
 
         Assert.Contains("""import { Container, getContainer } from "@cloudflare/containers";""", worker);
         Assert.Contains("export class ApiContainer extends Container", worker);
         Assert.Contains("defaultPort = 8080;", worker);
         Assert.Contains("""sleepAfter = "10m";""", worker);
-        Assert.Contains("envVars = {};", worker);
+        Assert.Contains("for (const name of [])", worker);
+        Assert.DoesNotContain("ASPNETCORE_FORWARDEDHEADERS_ENABLED", worker);
         Assert.Contains("getContainer(env.API_CONTAINER).fetch(request)", worker);
     }
 
     [Fact]
-    public void Worker_Injects_Environment_Into_Container_EnvVars()
+    public async Task Worker_Uses_Runtime_Binding_Names_Without_Resolving_Or_Embedding_Values()
     {
-        var env = new Dictionary<string, string>
-        {
-            ["ConnectionStrings__uploads"] = "Endpoint=https://acct.r2.cloudflarestorage.com;AccessKey=ak;SecretKey=sk;Bucket=uploads;Region=auto",
-            ["ASPNETCORE_ENVIRONMENT"] = "Production",
-        };
+        const string secretMarker = "synthetic-secret-must-never-appear-in-worker";
+        var builder = DistributedApplication.CreateBuilder(Array.Empty<string>());
+        var deferred = new RejectResolution();
+        var api = builder.AddResource(new ProjectResource("api"))
+            .WithEnvironment("MY_SETTING", secretMarker)
+            .WithEnvironment(context =>
+            {
+                context.EnvironmentVariables["ConnectionStrings__uploads"] = deferred;
+                context.EnvironmentVariables["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317";
+                context.EnvironmentVariables["services__api__http__0"] = "http://localhost:5000";
+                context.EnvironmentVariables["ASPNETCORE_URLS"] = "http://localhost:5000";
+            });
 
-        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", env);
+        var publish = new DistributedApplicationExecutionContext(DistributedApplicationOperation.Publish);
+        var bindings = await ContainerEnvironment.CollectBindingNamesAsync(api.Resource, publish, TestContext.Current.CancellationToken);
+        var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", bindings);
 
-        Assert.Contains("envVars =", worker);
+        Assert.Equal(new[] { "ConnectionStrings__uploads", "MY_SETTING" }, bindings.Names);
+        Assert.False(deferred.WasResolved);
         Assert.Contains("ConnectionStrings__uploads", worker);
-        Assert.Contains("r2.cloudflarestorage.com", worker);
-        Assert.Contains("\"ASPNETCORE_ENVIRONMENT\": \"Production\"", worker);
+        Assert.Contains("MY_SETTING", worker);
+        Assert.Contains("const value = env[name]", worker);
+        Assert.Contains("Missing Cloudflare container runtime binding", worker);
+        Assert.DoesNotContain(secretMarker, worker);
+        Assert.DoesNotContain("http://localhost", worker);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Published_Project_Requires_Only_Application_Bindings(bool disableForwardedHeaders)
+    {
+        var directory = Directory.CreateTempSubdirectory("cloudflare-project-");
+        try
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var path = Path.Combine(directory.FullName, "Api.csproj");
+            await File.WriteAllTextAsync(path, """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                </Project>
+                """, ct);
+            var builder = DistributedApplication.CreateBuilder(["--operation", "publish", "--output-path", directory.FullName]);
+            builder.AddCloudflareEnvironment();
+            var uploads = builder.AddR2Bucket("uploads");
+            var catalog = builder.AddD1Database("catalog");
+            var api = builder.AddDotnetProject("api", path)
+                .WithHttpEndpoint()
+                .WithReference(uploads)
+                .WithReference(catalog)
+                .WithEnvironment("FEATURE_FLAG", "local-only-value")
+                .PublishAsCloudflareContainer();
+            if (disableForwardedHeaders)
+            {
+                api.DisableForwardedHeaders();
+            }
+
+            var bindings = await ContainerEnvironment.CollectBindingNamesAsync(api.Resource, builder.ExecutionContext, ct);
+            var worker = WorkerShimGenerator.GenerateWorker("ApiContainer", "API_CONTAINER", 8080, "10m", bindings);
+
+            Assert.Equal(new[] { "ConnectionStrings__catalog", "ConnectionStrings__uploads", "FEATURE_FLAG" }, bindings.Names);
+            Assert.Equal(!disableForwardedHeaders, bindings.EnableForwardedHeaders);
+            Assert.True(bindings.EnableInMemoryRetry);
+            Assert.Contains("""values.OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY = "in_memory";""", worker);
+            Assert.DoesNotContain("local-only-value", worker);
+            Assert.DoesNotContain("r2.cloudflarestorage.com", worker);
+            Assert.DoesNotContain("Provider=D1", worker);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
-    public void ContainerEnvironment_Filters_Local_Only_Variables()
+    public async Task Failing_Environment_Callback_Cannot_Leak_Values_Or_Create_An_Empty_Worker_Config()
     {
-        var resolved = new Dictionary<string, string>
+        const string secretMarker = "synthetic-secret-in-callback-exception";
+        var builder = DistributedApplication.CreateBuilder(Array.Empty<string>());
+        var api = builder.AddResource(new ProjectResource("api"))
+            .WithEnvironment((Action<EnvironmentCallbackContext>)(_ => throw new InvalidOperationException(secretMarker)));
+        var publish = new DistributedApplicationExecutionContext(DistributedApplicationOperation.Publish);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ContainerEnvironment.CollectBindingNamesAsync(api.Resource, publish, TestContext.Current.CancellationToken));
+        Assert.Contains("Could not discover runtime binding names", error.Message);
+        Assert.DoesNotContain(secretMarker, error.ToString());
+        Assert.Null(error.InnerException);
+    }
+
+    private sealed class RejectResolution : IValueProvider
+    {
+        public bool WasResolved { get; private set; }
+
+        public ValueTask<string?> GetValueAsync(CancellationToken cancellationToken = default)
         {
-            ["ConnectionStrings__uploads"] = "Endpoint=...;Bucket=uploads",
-            ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317",
-            ["services__api__http__0"] = "http://localhost:5000",
-            ["ASPNETCORE_URLS"] = "http://localhost:5000",
-            ["MY_SETTING"] = "keep-me",
-        };
-
-        var filtered = ContainerEnvironment.Filter(resolved);
-
-        Assert.True(filtered.ContainsKey("ConnectionStrings__uploads"));
-        Assert.True(filtered.ContainsKey("MY_SETTING"));
-        Assert.False(filtered.ContainsKey("OTEL_EXPORTER_OTLP_ENDPOINT"));
-        Assert.False(filtered.ContainsKey("services__api__http__0"));
-        Assert.False(filtered.ContainsKey("ASPNETCORE_URLS"));
+            WasResolved = true;
+            throw new InvalidOperationException("Binding discovery must never resolve a deferred secret.");
+        }
     }
 
     [Fact]
@@ -105,6 +174,8 @@ public class ContainerGeneratorTests
 
         Assert.Equal("api", root.GetProperty("name").GetString());
         Assert.Equal("worker.js", root.GetProperty("main").GetString());
+        Assert.True(root.GetProperty("keep_vars").GetBoolean());
+        Assert.False(root.TryGetProperty("vars", out _));
 
         var container = root.GetProperty("containers")[0];
         Assert.Equal("ApiContainer", container.GetProperty("class_name").GetString());

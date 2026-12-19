@@ -147,13 +147,12 @@ public static class R2HostingExtensions
             return builder.CreateResourceBuilder(existing);
         }
 
-        // Resolve lazily from env/config. Return empty (rather than throw) when unset so the
-        // deployment-state save during publish doesn't warn for apps that don't access R2 at runtime;
-        // a consuming app that actually needs the credentials will surface a clear S3 auth error.
+        // Aspire 17 prompts for empty required parameters even when only a native Worker
+        // binding is used. S3 keys are client settings, not bucket provisioning credentials.
         return builder.AddParameter(parameterName, () =>
             Environment.GetEnvironmentVariable(environmentVariable)
             ?? builder.Configuration[$"Parameters:{parameterName}"]
             ?? string.Empty,
-            secret: true);
+            secret: true).AsOptional();
     }
 }

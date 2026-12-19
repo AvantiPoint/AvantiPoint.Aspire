@@ -1,9 +1,31 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { createBuilder, VectorizeMetric } from './.aspire/modules/aspire.mjs';
 
 const builder = await createBuilder();
 const token = await builder.addDeploymentParameter('test-token', { secret: true });
 const environment = await builder.addCloudflareEnvironment({ name: 'test-cloudflare', apiToken: token });
+let dashboardConfigured = false;
+await environment.withDashboard({ enabled: false });
+await environment.withDashboardVersion('17.0.2');
+await environment.withDashboardDomain('dashboard.example.com', { ingestionDomain: 'otlp.example.com' });
+await environment.configureDashboard(async options => {
+    assert.equal(await options.enabled.get(), true);
+    assert.equal(await options.version.get(), '17.0.2');
+    assert.equal(await options.domain.get(), 'dashboard.example.com');
+    assert.equal(await options.ingestionDomain.get(), 'otlp.example.com');
+    assert.equal(await options.automaticTelemetry.get(), true);
+    assert.equal(await options.allowRestart.get(), false);
+    await options.applicationName.set('cloudflare-interop');
+    await options.pollSeconds.set(45);
+    await options.forwardWorker.set('telemetry-collector');
+    assert.equal(await options.forwardWorker.get(), 'telemetry-collector');
+    assert.equal(await options.applicationName.get(), 'cloudflare-interop');
+    assert.equal(await options.pollSeconds.get(), 45);
+    dashboardConfigured = true;
+});
+assert.ok(dashboardConfigured, 'Dashboard options must round-trip before configureDashboard returns');
+
 const database = await environment.addD1DatabaseInEnvironment('database', { databaseName: 'app-data' })
     .runAsEmulator().withLocationHint('weur').withAccessToken(token);
 assert.equal(await database.getResourceName(), 'database');
@@ -55,7 +77,10 @@ await pages.publishAsCloudflarePagesInEnvironment(environment, {
     }
 });
 await pages.withCustomDomain('test.example.com', 'test-zone');
-const api = await builder.addProject('api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj');
+const api = await builder.addDotnetProject('api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj', {
+    excludeLaunchProfile: true
+});
+assert.equal(await api.getResourceName(), 'api');
 await api.withHttpEndpoint({ name: 'http' });
 await pages.withEnvironment('VITE_API_URL', api.getEndpoint('http'));
 await pages.withEnvironment('PUBLIC_BUILD_CONFIG', '{"mode":"production"}');
@@ -70,6 +95,10 @@ await api.publishAsCloudflareContainerInEnvironment(environment, {
 await api.withCustomDomainParameters(token, token);
 await api.withCustomDomainHostnameParameter(token, 'test-zone');
 await api.withCustomDomainZoneParameter('test.example.com', token);
+// Consumers migrating in stages still need the original project resource's export.
+const legacyApi = await builder.addProject('legacy-api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj');
+await legacyApi.publishAsCloudflareContainer();
+assert.equal(await legacyApi.getResourceName(), 'legacy-api');
 const postgresHyperdrive = await builder.addPostgres('postgres-source')
     .publishAsHyperdriveWithParameter('postgres-hyperdrive', token);
 assert.equal(await postgresHyperdrive.getResourceName(), 'postgres-hyperdrive');
@@ -83,5 +112,8 @@ const configProbe = await builder.addExecutable('config-probe', 'node', '.', ['-
 await configProbe.createExecutionConfiguration().withEnvironmentVariablesConfig().build(builder.executionContext());
 assert.ok(environmentCallbackCompleted, 'Environment callbacks must execute across the TypeScript-to-.NET connection');
 console.log('TypeScript interop passed: resource identity, references, enum, overloads, Worker/Pages/AI/Container options and environment callbacks.');
+if (process.env.CLOUDFLARE_INTEROP_SUCCESS_FILE) {
+    await writeFile(process.env.CLOUDFLARE_INTEROP_SUCCESS_FILE, 'passed\n', { flag: 'wx' });
+}
 // This consumer intentionally exercises only model construction. Do not build/run/deploy the model.
 process.exit(0);

@@ -1,6 +1,7 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Queues;
 
@@ -10,8 +11,10 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Queues;
 /// <c>aspire run</c> when <see cref="QueuesHostingExtensions.RunAsEmulator"/> is used.
 /// </summary>
 [AspireExport]
-public sealed class QueueResource : Resource, IResourceWithConnectionString, ICloudflareResource
+public sealed class QueueResource : Resource, IResourceWithConnectionString, ICloudflareResource, IDashboardMetadata
 {
+    (string Type, string? Id) IDashboardMetadata.Identity => ("Queue", QueueName);
+
     internal QueueResource(string name, CloudflareEnvironmentResource environment, string queueName)
         : base(name)
     {

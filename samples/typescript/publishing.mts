@@ -10,6 +10,7 @@ assert.ok(directory);
 const builder = await createBuilder();
 assert.equal(await (await builder.executionContext()).isRunMode(), false, 'This fixture only publishes real Cloudflare services');
 const environment = await builder.addCloudflareEnvironment();
+await environment.withDashboard({ enabled: false });
 await environment.addR2BucketInEnvironment('uploads', { bucketName: name }).runAsEmulator().allowDeletion();
 await environment.addCloudflareWorkerInEnvironment(name, directory);
 await builder.build().run();

@@ -1,5 +1,10 @@
 <Project>
 
+  <!-- The reusable CI workflow runs dotnet build. Only shipping projects should invoke Pack. -->
+  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+  </PropertyGroup>
+
   <!-- SourceLink + README packaging only for shipping packages.
        Imported after the project body so the per-project IsPackable override is visible. -->
   <ItemGroup Condition="'$(IsPackable)' == 'true'">

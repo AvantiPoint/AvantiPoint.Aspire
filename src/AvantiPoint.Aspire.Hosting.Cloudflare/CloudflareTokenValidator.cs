@@ -5,20 +5,23 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare;
 
 /// <summary>
 /// Validates a Cloudflare API token up front so provisioning/deploy fails fast with a clear
-/// message instead of midway through. Validation is cached per token for the lifetime of the
-/// process so it runs once even when multiple resources trigger it.
+/// message instead of midway through. Cache the last validated token and account pair so
+/// multiple resources in one environment can share verification.
 /// </summary>
 internal sealed class CloudflareTokenValidator(ICloudflareApiClient apiClient, ILogger<CloudflareTokenValidator> logger)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private string? _validatedTokenHash;
+    private (string TokenHash, string? AccountId)? _validated;
+
+    public Task ValidateAsync(string apiToken, IReadOnlyCollection<string> requiredScopes, CancellationToken cancellationToken = default)
+        => ValidateAsync(apiToken, null, requiredScopes, cancellationToken);
 
     /// <summary>
     /// Ensures the supplied token is active. <paramref name="requiredScopes"/> is the set of
     /// human-readable permission scopes the operation needs; they are surfaced in error/log
     /// output to help the user mint a correctly-scoped token.
     /// </summary>
-    public async Task ValidateAsync(string apiToken, IReadOnlyCollection<string> requiredScopes, CancellationToken cancellationToken = default)
+    public async Task ValidateAsync(string apiToken, string? accountId, IReadOnlyCollection<string> requiredScopes, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(apiToken))
         {
@@ -32,13 +35,15 @@ internal sealed class CloudflareTokenValidator(ICloudflareApiClient apiClient, I
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_validatedTokenHash == hash)
+            if (_validated == (hash, accountId))
             {
                 return;
             }
 
             // Verification checks activeness, not permissions. Service APIs enforce the required scopes.
-            var result = await apiClient.VerifyTokenAsync(apiToken, cancellationToken).ConfigureAwait(false);
+            var result = accountId is null
+                ? await apiClient.VerifyTokenAsync(apiToken, cancellationToken).ConfigureAwait(false)
+                : await apiClient.VerifyTokenForAccountAsync(apiToken, accountId, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(result.Status, "active", StringComparison.OrdinalIgnoreCase))
             {
                 throw new CloudflareApiException(
@@ -50,7 +55,7 @@ internal sealed class CloudflareTokenValidator(ICloudflareApiClient apiClient, I
                 "Cloudflare API token verified (id: {TokenId}). Operation requires scopes: {Scopes}.",
                 result.Id, FormatScopes(requiredScopes));
 
-            _validatedTokenHash = hash;
+            _validated = (hash, accountId);
         }
         finally
         {

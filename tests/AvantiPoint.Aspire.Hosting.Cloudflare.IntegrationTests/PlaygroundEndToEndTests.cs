@@ -8,10 +8,16 @@ using Xunit;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests;
 
+// The full AppHost starts its own dotnet build, Wrangler and npm processes.
+// Keep it separate from the container publish and live deployment tests.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class PlaygroundCollection;
+
 /// <summary>
 /// Full local end-to-end of the playground: the seeder uploads data.json to the R2 (MinIO) bucket,
 /// the API reads it from R2 and serves it at <c>/data</c>. Requires Docker for the MinIO emulator.
 /// </summary>
+[Collection<PlaygroundCollection>]
 public class PlaygroundEndToEndTests
 {
     [Fact(Timeout = 600_000)] // hard cap so a stuck orchestration can never hang CI
@@ -31,7 +37,8 @@ public class PlaygroundEndToEndTests
             await DockerImageChecks.PullAsync(image, ct);
         }
 
-        await app.StartAsync(ct).WaitAsync(TimeSpan.FromMinutes(2), ct);
+        // AddDotnetProject builds the services at startup, including on cold CI runners.
+        await app.StartAsync(ct).WaitAsync(TimeSpan.FromMinutes(4), ct);
 
         var timeout = TimeSpan.FromMinutes(5);
 

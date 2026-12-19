@@ -9,6 +9,10 @@ if (process.env.CLOUDFLARE_PUBLISH_TEST === '1') {
 } else {
     const builder = await createBuilder();
     const cloudflare = await builder.addCloudflareEnvironment();
+    await cloudflare.configureDashboard(async options => {
+        await options.applicationName.set('cloudflare-typescript');
+        await options.environmentName.set('demo');
+    });
     const database = await cloudflare.addD1DatabaseInEnvironment('database').runAsEmulator();
     await cloudflare.addKvNamespaceInEnvironment('cache').runAsEmulator();
     await cloudflare.addQueueInEnvironment('queue').runAsEmulator();

@@ -1,8 +1,8 @@
 # Cloudflare TypeScript AppHost
 
-This sample uses the official Aspire 13.6.0 TypeScript AppHost toolchain. The CLI generates `.aspire/modules/aspire.mts` from the same .NET hosting integrations used by C# AppHosts; these are not JavaScript client libraries or a replacement orchestration implementation.
+This sample uses the official Aspire 17.0.2 TypeScript AppHost toolchain. The CLI generates `.aspire/modules/aspire.mts` from the same .NET hosting integrations used by C# AppHosts; these are not JavaScript client libraries or a replacement orchestration implementation.
 
-Install the Aspire 13.6 CLI and Node.js, then run these commands in this directory:
+Install the Aspire 17.0.2 CLI, the .NET 10 SDK and Node.js 24. Run these commands in this directory.
 
 ```sh
 npm ci
@@ -13,17 +13,41 @@ aspire run
 
 The regular sample runs D1, KV, Queues and Vectorize emulators without Cloudflare credentials or Docker. The config references local `.csproj` files for development; an installed consumer should replace those paths with its AvantiPoint NuGet package versions. Keep `sdk.version` aligned with the Aspire dependencies used by those packages. The generated SDK and CLI-generated `tsconfig.apphost.json` are not committed.
 
+## Dashboard
+
+The AppHost configures the Cloudflare dashboard with an async callback. The dashboard deploys by default. For hosted deployments, set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and a separate read-only `CLOUDFLARE_DASHBOARD_READ_TOKEN`. Review [Dashboard permissions](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/getting-started/api-tokens/#dashboard-permissions) and select [an explicit audience for CI](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/dashboard/deployment/#ci-deployments). Local development continues to use the Aspire dashboard.
+
+```ts
+const cloudflare = await builder.addCloudflareEnvironment();
+await cloudflare.configureDashboard(async options => {
+    await options.applicationName.set('cloudflare-typescript');
+    await options.environmentName.set('demo');
+});
+```
+
+For a deployment without the dashboard, replace the callback with `await cloudflare.withDashboard({ enabled: false });`. The Worker/R2 publishing fixture uses this option to limit the resources it deploys. The interop check exercises dashboard configuration, version and domain selection without provisioning resources.
+
 ## APIs and overloads
 
 The builder exposes `addCloudflareEnvironment`, `addCloudflareWorker`, `addCloudflareAI`, `addD1Database`, `addKvNamespace`, `addQueue`, `addR2Bucket`, `addVectorizeIndex`, and `addDeploymentParameter`. Environment-scoped overloads use an `InEnvironment` suffix, for example `cloudflare.addD1DatabaseInEnvironment('database')`.
 
-Container and Pages publishing use `publishAsCloudflareContainer` / `publishAsCloudflarePages`, or their `InEnvironment` variants. The generated APIs accept a `configure` option with an async callback. Options properties use async accessors:
+Use `Aspire.Hosting.Dotnet` and `addDotnetProject` to register a .NET service by path. The example below declares its HTTP endpoint explicitly so a local launch profile cannot add a second one.
+
+```ts
+const api = await builder.addDotnetProject('api', '../playground/CloudflarePlayground.Api/CloudflarePlayground.Api.csproj', {
+    excludeLaunchProfile: true
+});
+await api.withHttpEndpoint({ name: 'http' });
+await api.publishAsCloudflareContainerInEnvironment(cloudflare);
+```
+
+Container and Pages publishing use `publishAsCloudflareContainer` and `publishAsCloudflarePages`, or their `InEnvironment` variants. The generated APIs accept a `configure` option with an async callback. Options properties use async accessors.
 
 ```ts
 await app.publishAsCloudflarePagesInEnvironment(cloudflare, {
     configure: async options => {
         await options.outputDirectory.set('dist');
-        await options.branch.set('main');
+        await options.branch.set('master');
     }
 });
 ```
@@ -50,4 +74,4 @@ Remove-Item Env:CLOUDFLARE_INTEROP_TEST
 
 The assertions require neither cloud credentials nor Docker. Aspire records the `TypeScript interop passed` message in its CLI log; if the CLI remains at `Connecting to AppHost` after that message, press Ctrl+C to stop it. The .NET test suite also checks capability-id uniqueness, exported resource types and the background dispatch needed by synchronous C# configuration callbacks that re-enter the remote host.
 
-Official references: [Aspire 13.6 release](https://github.com/microsoft/aspire/releases/tag/v13.6.0), [TypeScript AppHost example](https://github.com/microsoft/aspire/tree/v13.6.0/playground/TypeScriptAppHost), [export attribute](https://github.com/microsoft/aspire/blob/v13.6.0/src/Aspire.Hosting/Ats/AspireExportAttribute.cs), and [remote-host protocol](https://github.com/microsoft/aspire/blob/v13.6.0/src/Aspire.Hosting.RemoteHost/README.md).
+Official references: [Aspire 17.0 release](https://github.com/microsoft/aspire/releases/tag/v17.0.2), [TypeScript AppHost example](https://github.com/microsoft/aspire/tree/v17.0.2/playground/TypeScriptAppHost), [export attribute](https://github.com/microsoft/aspire/blob/v17.0.2/src/Aspire.Hosting/Ats/AspireExportAttribute.cs), and [remote-host protocol](https://github.com/microsoft/aspire/blob/v17.0.2/src/Aspire.Hosting.RemoteHost/README.md).

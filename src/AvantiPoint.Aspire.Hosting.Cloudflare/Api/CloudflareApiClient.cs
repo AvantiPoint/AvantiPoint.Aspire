@@ -18,8 +18,35 @@ internal sealed class CloudflareApiClient(HttpClient httpClient, ILogger<Cloudfl
     public async Task<TokenVerifyResult> VerifyTokenAsync(string apiToken, CancellationToken cancellationToken = default)
     {
         using var request = CreateRequest(HttpMethod.Get, "user/tokens/verify", apiToken);
-        var result = await SendAsync<TokenVerifyResult>(request, "verify token", cancellationToken).ConfigureAwait(false);
-        return result!;
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return await ReadVerificationAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<TokenVerifyResult> VerifyTokenForAccountAsync(string apiToken, string accountId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        using var request = CreateRequest(HttpMethod.Get, $"accounts/{Uri.EscapeDataString(accountId)}/tokens/verify", apiToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        // User and account tokens have separate verification endpoints. Only try the user
+        // endpoint on an authentication rejection. Never fall back on an inactive result.
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return await VerifyTokenAsync(apiToken, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await ReadVerificationAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<TokenVerifyResult> ReadVerificationAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var envelope = await ReadEnvelopeAsync<TokenVerifyResult>(response, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode || !envelope.Success || envelope.Result is null)
+        {
+            // Avoid copying untrusted credential-related response text into deployment logs.
+            throw new CloudflareApiException($"Cloudflare token verification failed (HTTP {(int)response.StatusCode}). Check the API token and account ID.");
+        }
+
+        return envelope.Result;
     }
 
     public async Task<R2Bucket> CreateR2BucketAsync(string apiToken, string accountId, CreateR2BucketRequest body, CancellationToken cancellationToken = default)

@@ -26,7 +26,7 @@ public static class DeploymentParameterExtensions
                 return builder.AddParameter(name, secret);
             }
 
-            return builder.AddResource(new ParameterResource(name, _ => string.Empty, secret));
+            return builder.AddResource(new ParameterResource(name, _ => string.Empty, secret)).AsOptional();
         }
 
         /// <summary>
@@ -45,7 +45,7 @@ public static class DeploymentParameterExtensions
                 return builder.AddParameter(name, value, secret);
             }
 
-            return builder.AddResource(new ParameterResource(name, _ => value.GetDefaultValue(), secret));
+            return builder.AddResource(new ParameterResource(name, _ => value.GetDefaultValue(), secret)).AsOptional();
         }
     }
 }

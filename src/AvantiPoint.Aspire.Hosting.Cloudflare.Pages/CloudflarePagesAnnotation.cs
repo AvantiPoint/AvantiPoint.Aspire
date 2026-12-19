@@ -1,10 +1,13 @@
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare.Pages;
 
 /// <summary>Marks a JavaScript app for deployment to Cloudflare Pages within an environment.</summary>
-internal sealed class CloudflarePagesAnnotation(CloudflareEnvironmentResource environment) : ICloudflareTargetAnnotation
+internal sealed class CloudflarePagesAnnotation(CloudflareEnvironmentResource environment) : ICloudflareTargetAnnotation, IDashboardMetadata
 {
+    (string Type, string? Id) IDashboardMetadata.Identity => ("Pages", ProjectName);
+
     public CloudflareEnvironmentResource Environment { get; } = environment;
 
     public required string ProjectName { get; init; }

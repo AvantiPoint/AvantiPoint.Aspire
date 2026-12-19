@@ -78,6 +78,10 @@ A hand-authored Worker owns its configuration, so add **R2/KV/D1 bindings, route
 }
 ```
 
+## Dashboard integration
+
+To see native Worker logs and traces in the [hosted Aspire Dashboard](../../dashboard/deployment/), grant [observability permissions](../../getting-started/api-tokens/#dashboard-permissions) and check the [Worker export settings](../../dashboard/telemetry/#worker-logs-and-traces). Console output uses a separate Cloudflare log query.
+
 ## Requirements
 
 - **wrangler** and **Node.js** installed — see [How wrangler authenticates](../../getting-started/wrangler/).

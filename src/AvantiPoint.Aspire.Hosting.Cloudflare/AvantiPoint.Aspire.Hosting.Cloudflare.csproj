@@ -10,8 +10,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../AvantiPoint.Aspire.Cloudflare.ResourceService/Model/*.cs" Link="Dashboard/Model/Contracts/%(Filename)%(Extension)" />
+    <ProjectReference Include="../AvantiPoint.Aspire.Cloudflare.ResourceService/AvantiPoint.Aspire.Cloudflare.ResourceService.csproj"
+                      ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <EmbeddedResource Include="../AvantiPoint.Aspire.Cloudflare.ResourceService/Proto/LICENSE.TXT" LogicalName="Dashboard.Service.LICENSE.TXT" />
+    <EmbeddedResource Include="Dashboard/Assets/*" LogicalName="Dashboard.Assets.%(Filename)%(Extension)" />
     <PackageReference Include="Aspire.Hosting" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Tomlyn" />
   </ItemGroup>
 
   <ItemGroup>
@@ -35,4 +42,20 @@
     <InternalsVisibleTo Include="AvantiPoint.Aspire.Hosting.Cloudflare.IntegrationTests" />
   </ItemGroup>
 
+  <Target Name="EmbedDashboardResourceService" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="../AvantiPoint.Aspire.Cloudflare.ResourceService/AvantiPoint.Aspire.Cloudflare.ResourceService.csproj"
+             Targets="GetTargetPath" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_DashboardHost" />
+    </MSBuild>
+    <PropertyGroup>
+      <_DashboardBin>@(_DashboardHost->'%(RootDir)%(Directory)')</_DashboardBin>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_DashboardBin)AvantiPoint.Aspire.Cloudflare.ResourceService.runtimeconfig.json')"
+           Text="Build the Dashboard Resource Service before packaging the hosting integration." />
+    <ItemGroup>
+      <_DashboardFile Include="$(_DashboardBin)*.dll;$(_DashboardBin)*.deps.json;$(_DashboardBin)*.runtimeconfig.json" />
+      <EmbeddedResource Include="@(_DashboardFile)" WithCulture="false"
+                        LogicalName="Dashboard.Service.%(_DashboardFile.Filename)%(_DashboardFile.Extension)" />
+    </ItemGroup>
+  </Target>
 </Project>

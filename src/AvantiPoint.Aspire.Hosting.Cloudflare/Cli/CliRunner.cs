@@ -20,6 +20,21 @@ public sealed class CliResult
 /// </summary>
 public static class CliRunner
 {
+    internal static void FilterInheritedCredentials(IDictionary<string, string?> variables, string executable)
+    {
+        var command = Path.GetFileNameWithoutExtension(executable);
+        var build = command.Equals("npm", StringComparison.OrdinalIgnoreCase) ||
+                    command.Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        foreach (var name in variables.Keys.ToArray())
+        {
+            if (name.StartsWith("CLOUDFLARE_DASHBOARD_", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("Parameters__cloudflare-api-token", StringComparison.OrdinalIgnoreCase) ||
+                (build && (name.Equals("CLOUDFLARE_API_TOKEN", StringComparison.OrdinalIgnoreCase) ||
+                           name.Equals("CF_API_TOKEN", StringComparison.OrdinalIgnoreCase))))
+                variables.Remove(name);
+        }
+    }
+
     public static async Task<CliResult> RunAsync(
         string fileName,
         IReadOnlyList<string> arguments,
@@ -28,6 +43,7 @@ public static class CliRunner
         ILogger? logger = null,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var startInfo = new ProcessStartInfo
         {
             RedirectStandardOutput = true,
@@ -53,6 +69,9 @@ public static class CliRunner
             startInfo.ArgumentList.Add(arg);
         }
 
+        // npm lifecycle hooks, project builds and Wrangler should never inherit
+        // Dashboard credentials. Explicit command-specific inputs are applied last.
+        FilterInheritedCredentials(startInfo.Environment, fileName);
         if (environment is not null)
         {
             foreach (var (key, value) in environment)
@@ -82,7 +101,25 @@ public static class CliRunner
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancel the command as well as our wait. In particular the Windows npm shim
+            // starts a child Node process which could continue deploying after cancellation.
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException) when (process.HasExited)
+            {
+                // The command completed between cancellation and the kill request.
+            }
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
 
         return new CliResult
         {

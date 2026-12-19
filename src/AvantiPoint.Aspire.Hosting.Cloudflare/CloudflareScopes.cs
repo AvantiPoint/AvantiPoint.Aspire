@@ -8,7 +8,7 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare;
 /// </summary>
 public static class CloudflareScopes
 {
-    /// <summary>Always required: lets the integration call <c>GET /user/tokens/verify</c>.</summary>
+    /// <summary>Optional permission for reading a user profile. Token verification requires no profile access.</summary>
     public const string UserDetailsRead = "User Details Read";
 
     /// <summary>Required to create/manage R2 buckets.</summary>
@@ -16,6 +16,21 @@ public static class CloudflareScopes
 
     /// <summary>Required to deploy Workers / Containers.</summary>
     public const string WorkersScriptsEdit = "Workers Scripts Write";
+
+    /// <summary>Required to reconcile container applications and images.</summary>
+    public const string ContainersEdit = "Containers Write";
+
+    /// <summary>Required to manage the Dashboard Access application and its policies.</summary>
+    public const string AccessApplicationsEdit = "Access: Apps and Policies Write";
+
+    /// <summary>Required to discover the team domain and the Cloudflare identity provider.</summary>
+    public const string AccessOrganizationRead = "Access: Organizations, Identity Providers, and Groups Read";
+
+    /// <summary>Required to attach custom Dashboard domains.</summary>
+    public const string WorkersRoutesEdit = "Workers Routes Write";
+
+    /// <summary>Required to manage native OTLP destinations.</summary>
+    public const string WorkersObservabilityEdit = "Workers Observability Write";
 
     /// <summary>Required to deploy Cloudflare Pages projects.</summary>
     public const string PagesEdit = "Cloudflare Pages Write";
