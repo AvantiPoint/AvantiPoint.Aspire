@@ -3,6 +3,8 @@ namespace AvantiPoint.Aspire.Cloudflare.ResourceService.Live;
 public sealed record ResourceSnapshot(string Name, string Type)
 {
     public string DisplayName { get; init; } = Name;
+    // Public Wrangler identity from the deployment inventory, separate from scrubbed display values.
+    internal string? WorkerScriptName { get; init; }
     public string? Parent { get; init; }
     public string? State { get; init; }
     public string? Health { get; init; }

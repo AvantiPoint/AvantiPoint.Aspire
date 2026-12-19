@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Hybrid.Api/Hybrid.Api.csproj" />
+  <Project Path="Hybrid.AppHost/Hybrid.AppHost.csproj" />
+</Solution>

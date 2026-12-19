@@ -15,6 +15,10 @@ on:
         description: "Allow 15 minutes for interactive sign-in during the Dashboard test"
         type: boolean
         default: false
+      inspect_withdrawal:
+        description: "Dashboard only. Inspect sign-in, then remove the test identity on upgrade and check denial (6 minutes per phase)"
+        type: boolean
+        default: false
   schedule:
     # Monthly on the 1st at 04:00 UTC
     - cron: "0 4 1 * *"
@@ -95,10 +99,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6.0.0
+      - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Prepare the CLI and the package under test
@@ -119,16 +123,24 @@ jobs:
         env:
           AVP_DASHBOARD_LIVE: isolated
           AVP_DASHBOARD_INSPECT: ${{ inputs.inspect }}
+          AVP_DASHBOARD_INSPECT_WITHDRAWAL: ${{ inputs.inspect_withdrawal }}
           DASHBOARD_TEST_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DASHBOARD_TEST_DEPLOY_TOKEN: ${{ secrets.DASHBOARD_TEST_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           DASHBOARD_TEST_READ_TOKEN: ${{ secrets.DASHBOARD_TEST_READ_TOKEN }}
           DASHBOARD_TEST_EMAIL: ${{ secrets.DASHBOARD_TEST_EMAIL }}
         run: |
-          if [[ "$AVP_DASHBOARD_INSPECT" == true ]]; then
+          if [[ "$AVP_DASHBOARD_INSPECT" == true || "$AVP_DASHBOARD_INSPECT_WITHDRAWAL" == true ]]; then
             (
               urlfile="$RUNNER_TEMP/dashboard-inspection-url"
               until [[ -s "$urlfile" ]]; do sleep 5; done
-              echo "::notice::Open $(cat "$urlfile") for the next 15 minutes. Use the isolated Cloudflare test identity."
+              if [[ "$AVP_DASHBOARD_INSPECT_WITHDRAWAL" == true ]]; then
+                echo "::notice::Open $(cat "$urlfile") within 6 minutes. Verify the test identity can sign in."
+                urlfile="$RUNNER_TEMP/dashboard-withdrawal-url"
+                until [[ -s "$urlfile" ]]; do sleep 5; done
+                echo "::notice::Access withdrawn. Reopen $(cat "$urlfile") within 6 minutes and confirm the same identity is denied."
+              else
+                echo "::notice::Open $(cat "$urlfile") for the next 15 minutes. Use the isolated Cloudflare test identity."
+              fi
             ) &
             watcher=$!
             trap 'kill "$watcher" 2>/dev/null || true' EXIT
@@ -152,12 +164,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6.0.0
+        uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: 10.0.x
 
       - name: Setup Node
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
 

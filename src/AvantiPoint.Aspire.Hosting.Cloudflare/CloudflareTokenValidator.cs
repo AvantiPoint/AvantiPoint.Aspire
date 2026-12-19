@@ -1,4 +1,5 @@
 using AvantiPoint.Aspire.Hosting.Cloudflare.Api;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Api.Models;
 using Microsoft.Extensions.Logging;
 
 namespace AvantiPoint.Aspire.Hosting.Cloudflare;
@@ -41,9 +42,26 @@ internal sealed class CloudflareTokenValidator(ICloudflareApiClient apiClient, I
             }
 
             // Verification checks activeness, not permissions. Service APIs enforce the required scopes.
-            var result = accountId is null
-                ? await apiClient.VerifyTokenAsync(apiToken, cancellationToken).ConfigureAwait(false)
-                : await apiClient.VerifyTokenForAccountAsync(apiToken, accountId, cancellationToken).ConfigureAwait(false);
+            TokenVerifyResult result;
+            if (accountId is not null && apiClient is CloudflareApiClient client &&
+                requiredScopes.Count == 1 && requiredScopes.Contains(CloudflareScopes.PagesEdit))
+            {
+                var credential = await client.VerifyAccountCredentialAsync(apiToken, accountId, pagesOnly: true, cancellationToken).ConfigureAwait(false);
+                if (credential is null)
+                {
+                    // Never reuse a successful Pages-only probe for other services.
+                    logger.LogInformation("Cloudflare Pages account access verified. Deploying requires Pages Write.");
+                    return;
+                }
+                result = credential;
+            }
+            else
+            {
+                result = accountId is null
+                    ? await apiClient.VerifyTokenAsync(apiToken, cancellationToken).ConfigureAwait(false)
+                    : await apiClient.VerifyTokenForAccountAsync(apiToken, accountId, cancellationToken).ConfigureAwait(false);
+            }
+
             if (!string.Equals(result.Status, "active", StringComparison.OrdinalIgnoreCase))
             {
                 throw new CloudflareApiException(

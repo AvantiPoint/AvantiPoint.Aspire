@@ -8,6 +8,7 @@ using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Model;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Hyperdrive;
 using AvantiPoint.Aspire.Hosting.Cloudflare.KV;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Pages;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Publishing;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Queues;
 using AvantiPoint.Aspire.Hosting.Cloudflare.R2;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Vectorize;
@@ -167,6 +168,40 @@ public class DashboardInventoryTests
             Assert.Equal("true", item.Properties["allowsRestart"]);
         else
             Assert.DoesNotContain("allowsRestart", item.Properties.Keys);
+    }
+
+    [Fact]
+    public async Task Published_container_keeps_callback_dependencies_without_resolving_or_replaying_them()
+    {
+        var builder = CreateBuilder();
+        var cf = builder.AddCloudflareEnvironment("east");
+        var other = builder.AddCloudflareEnvironment("west");
+        var backend = builder.AddResource(new ProjectResource("backend")).WithHttpEndpoint(name: "http")
+            .PublishAsCloudflareContainer(cf);
+        var foreign = builder.AddResource(new ProjectResource("foreign")).WithHttpEndpoint(name: "http")
+            .PublishAsCloudflareContainer(other);
+        var secret = builder.AddParameter("private", () => throw new InvalidOperationException("Never resolve"), secret: true);
+        var calls = 0;
+        var api = builder.AddResource(new ProjectResource("api"))
+            .WithEnvironment(context =>
+            {
+                calls++;
+                var endpoint = backend.GetEndpoint("http");
+                context.EnvironmentVariables["BACKEND"] = ReferenceExpression.Create($"{endpoint}/status");
+                context.EnvironmentVariables["DUPLICATE"] = endpoint;
+                context.EnvironmentVariables["EXTERNAL"] = foreign.GetEndpoint("http");
+                context.EnvironmentVariables["SECRET"] = secret.Resource;
+            })
+            .PublishAsCloudflareContainer(cf);
+
+        await ContainerEnvironment.CollectBindingNamesAsync(api.Resource, builder.ExecutionContext, TestContext.Current.CancellationToken);
+        var inventory = await BuildAsync(builder, cf);
+        var item = Assert.Single(inventory.Resources, entry => entry.Name == "api");
+        Assert.Equal(1, calls);
+        Assert.Equal(["backend"], item.References);
+        Assert.Contains("BACKEND", item.EnvironmentVariableNames);
+        Assert.DoesNotContain("private", JsonSerializer.Serialize(inventory));
+        Assert.DoesNotContain("foreign", JsonSerializer.Serialize(inventory));
     }
 
     private static IDistributedApplicationBuilder CreateBuilder() =>

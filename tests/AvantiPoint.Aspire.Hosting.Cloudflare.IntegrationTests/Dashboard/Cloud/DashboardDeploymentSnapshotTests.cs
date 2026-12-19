@@ -27,6 +27,30 @@ public class DashboardDeploymentSnapshotTests
     }
 
     [Fact]
+    public void Inspection_rejects_stale_or_broadened_policies_without_logging_identities()
+    {
+        const string previous = "first@example.invalid";
+        const string next = "second@example.invalid";
+        static object Rule(string email) => new { email = new { email } };
+        static object Policy(params object[] include) => new { decision = "allow", include };
+        static JsonElement List(params object[] policies) => JsonSerializer.SerializeToElement(policies);
+
+        var allowed = Policy(Rule(next));
+        DashboardDeploymentSnapshot.VerifyAudience(List(allowed), next);
+        foreach (var policies in new[]
+        {
+            List(), List(Policy(Rule(previous))), List(allowed, Policy(Rule(previous))),
+            List(Policy(Rule(next), Rule(previous))), List(Policy(new { everyone = new { } })),
+            List(new { decision = "deny", include = new[] { Rule(next) } })
+        })
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => DashboardDeploymentSnapshot.VerifyAudience(policies, next));
+            Assert.DoesNotContain(previous, error.Message);
+            Assert.DoesNotContain(next, error.Message);
+        }
+    }
+
+    [Fact]
     public void Reject_replacements_even_when_names_and_image_look_correct()
     {
         var before = Read();

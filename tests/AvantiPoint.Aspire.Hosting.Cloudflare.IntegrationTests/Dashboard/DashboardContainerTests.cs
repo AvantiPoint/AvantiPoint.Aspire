@@ -1,6 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
-using System.Text;
+using System.Net.Http.Headers;
 using AvantiPoint.Aspire.Cloudflare.ResourceService.Model;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Cli;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
@@ -62,20 +62,20 @@ public sealed class DashboardContainerTests
                 using var page = await http.GetAsync(new Uri(frontend, resourcesPath), ct);
                 page.EnsureSuccessStatusCode();
 
-                foreach (var signal in new[] { "logs", "traces", "metrics" })
+                var sample = new DashboardOtlpSample("api");
+                foreach (var (signal, payload) in sample.Signals())
                 {
                     var uri = new Uri(otlp, $"v1/{signal}");
-                    using var rejected = await http.PostAsync(uri, new StringContent("{}", Encoding.UTF8, "application/json"), ct);
+                    using var unauthorized = JsonContent(payload);
+                    using var rejected = await http.PostAsync(uri, unauthorized, ct);
                     Assert.True(rejected.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden);
-                    using var request = new HttpRequestMessage(HttpMethod.Post, uri);
+                    using var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = JsonContent(payload) };
                     request.Headers.Add("x-otlp-api-key", key);
-                    var payload = signal == "logs" ? CreateLogPayload() : "{}";
-                    request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
                     using var accepted = await http.SendAsync(request, ct);
                     accepted.EnsureSuccessStatusCode();
                 }
 
-                await VerifyResourceSubscriptionAsync(frontend);
+                await VerifyResourceSubscriptionAsync(frontend, sample);
             }
         }
         finally
@@ -112,22 +112,10 @@ public sealed class DashboardContainerTests
         async Task<Uri> GetEndpointAsync(int port) =>
             new($"http://{(await DockerAsync(["port", name, $"{port}/tcp"], ct)).Trim()}/");
 
-        static string CreateLogPayload()
-        {
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000;
-            return $$$"""
-                { "resourceLogs": [{
-                  "resource": { "attributes": [{ "key": "service.name", "value": { "stringValue": "api" } }] },
-                  "scopeLogs": [{ "logRecords": [{
-                    "timeUnixNano": "{{{timestamp}}}",
-                    "severityNumber": 9,
-                    "body": { "stringValue": "catalog-ready" }
-                  }] }]
-                }] }
-                """;
-        }
+        static ByteArrayContent JsonContent(byte[] payload) =>
+            new(payload) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
 
-        async Task VerifyResourceSubscriptionAsync(Uri frontend)
+        async Task VerifyResourceSubscriptionAsync(Uri frontend, DashboardOtlpSample sample)
         {
             // The Dashboard subscribes from an interactive Blazor circuit. Verifying the rendered
             // resources also catches protocol conversion failures after a successful gRPC response.
@@ -167,7 +155,40 @@ public sealed class DashboardContainerTests
             }
             Assert.True(observed);
             await page.GotoAsync(new Uri(frontend, "structuredlogs/resource/api").AbsoluteUri);
-            await page.GetByText("catalog-ready").First.WaitForAsync();
+            await page.GetByText(DashboardOtlpSample.Message).First.WaitForAsync();
+
+            // Follow the exact span from the structured log. Fresh IDs prevent a stale
+            // log from satisfying this check when the container restarts.
+            var trace = page.Locator($"a[href*='{sample.TraceId}'][href*='{sample.SpanId}']").First;
+            var displayedId = (await trace.InnerTextAsync()).Trim();
+            Assert.NotEmpty(displayedId);
+            await trace.ClickAsync();
+            await page.Locator(".span-name-container").GetByText(DashboardOtlpSample.SpanName).First.WaitForAsync();
+
+            await page.GotoAsync(new Uri(frontend, "traces/resource/api").AbsoluteUri);
+            await page.Locator(".trace-name-container").Filter(new() { HasText = DashboardOtlpSample.SpanName })
+                .GetByText(displayedId, new() { Exact = true }).First.WaitForAsync();
+
+            // A listed instrument alone doesn't prove the Dashboard stored its data.
+            var metricPath = $"metrics/resource/api?meter={DashboardOtlpSample.Meter}&instrument={DashboardOtlpSample.Instrument}";
+            await page.GotoAsync(new Uri(frontend, metricPath).AbsoluteUri);
+            var chart = page.Locator(".metrics-chart");
+            await chart.GetByText(DashboardOtlpSample.Instrument, new() { Exact = true }).First.WaitForAsync();
+
+            // The Dashboard loads metric tabs lazily. Select the table after the
+            // instrument has mounted, then require a value from the rendered rows.
+            try
+            {
+                await chart.Locator("#tab-Table").ClickAsync();
+                var table = chart.Locator("#metric-table-container");
+                await table.WaitForAsync();
+                await table.GetByText("42.375", new() { Exact = true }).First.WaitForAsync();
+            }
+            catch (TimeoutException ex)
+            {
+                var body = (await chart.InnerTextAsync()).Replace(key, "[redacted]", StringComparison.Ordinal);
+                Assert.Fail($"Metric table timeout. {ex.Message} Chart: {body[..Math.Min(500, body.Length)]}");
+            }
 
             var logs = await DockerAsync(["logs", name], ct);
             Assert.False(logs.Contains(key, StringComparison.Ordinal), "The Dashboard leaked a test credential.");

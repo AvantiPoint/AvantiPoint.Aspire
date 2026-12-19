@@ -1,0 +1,4 @@
+Hybrid.AppHost/aspire-output/
+Hybrid.AppHost/.aspire/
+Hybrid.AppHost/.env*
+Hybrid.AppHost/appsettings.*.local.json

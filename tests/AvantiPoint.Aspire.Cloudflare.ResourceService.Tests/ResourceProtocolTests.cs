@@ -94,7 +94,7 @@ public class ResourceProtocolTests
         var ct = TestContext.Current.CancellationToken;
         endpoint.Source.Resources =
         [
-            new("router", "Worker") { Properties = new Dictionary<string, string> { ["service.name"] = "store-router" } },
+            new("router", "Worker") { WorkerScriptName = "store-router" },
             new("api", "Container") { Parent = "router", Dependencies = ["router"] },
         ];
         using var call = endpoint.Client.WatchResources(new(), Credentials, cancellationToken: ct);

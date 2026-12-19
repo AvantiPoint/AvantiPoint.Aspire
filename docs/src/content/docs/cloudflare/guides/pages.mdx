@@ -44,6 +44,7 @@ builder.AddViteApp("web", "../web")
         options.OutputDirectory = "dist";    // build output dir (Vite default)
         options.Branch = "main";             // production branch
         options.BuildCommand = "npm run build";
+        options.BuildOnDeploy = false;       // defer the build until deployment
         options.SkipBuild = false;           // set true if the output is already built
     });
 ```
@@ -58,6 +59,7 @@ await builder.addViteApp('web', '../web').publishAsCloudflarePages({
         await options.outputDirectory.set('dist');
         await options.branch.set('main');
         await options.buildCommand.set('npm run build');
+        await options.buildOnDeploy.set(false);
         await options.skipBuild.set(false);
     }
 });
@@ -65,6 +67,12 @@ await builder.addViteApp('web', '../web').publishAsCloudflarePages({
 
 </TabItem>
 </Tabs>
+
+## Deploy an Azure API and a Pages site together
+
+The [hybrid sample](https://github.com/AvantiPoint/AvantiPoint.Aspire/tree/master/samples/hybrid) uses one AppHost to deploy ASP.NET Core on Azure Container Apps and Astro on Cloudflare Pages. Aspire resolves the public Azure endpoint after provisioning. The AppHost orders the Cloudflare deploy step after the Azure compute deployment and passes the endpoint to Astro as `PUBLIC_API_URL`.
+
+Set `BuildOnDeploy` to `true` when your build needs outputs from another deployment step. This delays both environment resolution and the build until just before Pages project creation and upload. You must also configure the pipeline dependency on the step that supplies those values. By default the build still runs during publish. `SkipBuild` takes precedence over either setting.
 
 ## Talking to your API
 

@@ -68,7 +68,6 @@ internal sealed class ContainerPublishTarget(ILogger<ContainerPublishTarget> log
         // 2. Collect binding names only. Cloudflare supplies the values at runtime.
         var executionContext = context.Services.GetRequiredService<DistributedApplicationExecutionContext>();
         var bindingNames = await ContainerEnvironment.CollectBindingNamesAsync(resource, executionContext, cancellationToken).ConfigureAwait(false);
-        annotation.PublishedBindingNames = bindingNames.Names;
         annotation.UsesDashboardTelemetry = bindingNames.Telemetry is not null;
         annotation.AllowsDashboardRestart = bindingNames.RestartWorker is not null;
         logger.LogInformation("Declaring {Count} runtime binding(s) for container '{Worker}'.", bindingNames.Count, annotation.WorkerName);

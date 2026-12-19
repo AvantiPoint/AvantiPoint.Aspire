@@ -13,6 +13,11 @@ internal sealed class AccessApiHandler : HttpMessageHandler
     public bool AccountToken { get; set; }
     public bool ChangeHostnameOnRead { get; set; }
     public bool SimulateMissingMembership { get; set; }
+    public bool FailRevocation { get; set; }
+    public bool RejectRevocation { get; set; }
+    public bool FailAllowUpdate { get; set; }
+    public bool WeakenBlock { get; set; }
+    public bool ChangeHostnameAfterRevocation { get; set; }
     public string TeamDomain { get; set; } = "team.cloudflareaccess.com";
     public List<string> Writes { get; } = [];
     public int UserRequests { get; private set; }
@@ -45,7 +50,13 @@ internal sealed class AccessApiHandler : HttpMessageHandler
                 return Ok(Unmanaged.Append(App).Where(item => item is not null).Skip((page - 1) * 20).Take(20));
             case "POST apps":
             case "PUT apps/app":
-                App = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
+                var next = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
+                var decision = next["policies"]![0]!["decision"]!.GetValue<string>();
+                if (FailAllowUpdate && decision == "allow" && request.Method == HttpMethod.Put)
+                    return new(HttpStatusCode.Forbidden);
+                if (WeakenBlock && decision == "deny")
+                    next["policies"]![0]!["include"] = new JsonArray();
+                App = next;
                 App["id"] = "app";
                 App["aud"] = "audience";
                 if (SimulateMissingMembership)
@@ -57,7 +68,14 @@ internal sealed class AccessApiHandler : HttpMessageHandler
             case "GET apps/app/policies":
                 return Ok(App!["policies"]!);
             case "POST apps/app/revoke_tokens":
-                return Ok(new { });
+                if (FailRevocation)
+                    return new(HttpStatusCode.ServiceUnavailable);
+                if (ChangeHostnameAfterRevocation)
+                    App!["domain"] = "other.example.org";
+                return new(HttpStatusCode.Accepted)
+                {
+                    Content = JsonContent.Create(new { success = !RejectRevocation, result = (object?)null })
+                };
             case "DELETE apps/app":
                 App = null;
                 return Ok(new { id = "app" });

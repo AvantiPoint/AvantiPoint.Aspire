@@ -9,6 +9,24 @@ internal sealed class DashboardAccessPolicy(string owner, string accountId, stri
 {
     public static string Name(string owner) => $"Dashboard users {owner}";
 
+    // An app-exclusive block policy doubles as a durable pending-revocation marker.
+    // It cannot match the final allow policy, even on a fresh deployment runner.
+    public object BlockDuringRevocation() => new
+    {
+        name = Name(owner),
+        decision = "deny",
+        precedence = 1,
+        include = new[] { new { everyone = new { } } },
+    };
+
+    public bool IsBlocked(JsonElement policy) =>
+        Field(policy, "name") == Name(owner) && Field(policy, "decision") == "deny" &&
+        !Items(policy, "require").Any() && !Items(policy, "exclude").Any() &&
+        Items(policy, "include").ToArray() is [var rule] &&
+        rule.ValueKind == JsonValueKind.Object && rule.EnumerateObject().Count() == 1 &&
+        rule.TryGetProperty("everyone", out var everyone) && everyone.ValueKind == JsonValueKind.Object &&
+        !everyone.EnumerateObject().Any();
+
     public object ToRequest()
     {
         object membership = new { cloudflare_account_member = new { account_id = accountId } };

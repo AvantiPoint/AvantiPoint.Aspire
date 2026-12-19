@@ -25,7 +25,8 @@ public sealed class DashboardWorkerDeployerTests : HttpMessageHandler
     private string _rolloutStatus = "completed";
     private bool _failRegistry;
     private string _host = "test-dashboard.fixture.workers.dev";
-    private bool _preview;
+    private int _subdomainReads;
+    private Func<int, object?>? _subdomainResponse;
     private bool _domainAttached = true;
     private const string DomainId = "dbe10b4bc17c295377eabd600e1787fd";
     private JsonElement _domainRequest;
@@ -170,13 +171,83 @@ public sealed class DashboardWorkerDeployerTests : HttpMessageHandler
             await Deploy(false);
             Assert.Equal([$"/accounts/account/workers/scripts/{Name}/secrets/RESOURCE_COMMAND_TOKEN"], _deletes);
             Assert.DoesNotContain("private-fixture", Assert.Single(_commands));
-            _preview = true;
+            _subdomainResponse = _ => new { enabled = true, previews_enabled = true };
             var unsafeDomain = await Assert.ThrowsAsync<InvalidOperationException>(() => Deploy(false));
             Assert.Contains("preview", unsafeDomain.Message, StringComparison.OrdinalIgnoreCase);
-            _preview = false;
+            _subdomainResponse = null;
             _rolloutStatus = "reverted";
             var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => Deploy(false));
             Assert.Contains("rollout", failed.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Subdomain_Propagation_Rechecks_Both_Flags_Without_Redeploying()
+    {
+        _subdomainResponse = read => read switch
+        {
+            1 => null, // Worker visible, subdomain still returning 404
+            2 => new { enabled = false, previews_enabled = false },
+            3 => new { enabled = true, previews_enabled = true },
+            _ => new { enabled = true, previews_enabled = false },
+        };
+        await DeployIngestionAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(4, _subdomainReads);
+        Assert.Single(_commands);
+        Assert.Empty(_deletes);
+    }
+
+    [Theory]
+    [InlineData("""{"enabled":true,"previews_enabled":false}""")]
+    [InlineData("""{"enabled":false,"previews_enabled":true}""")]
+    [InlineData("""{"enabled":false}""")]
+    [InlineData("""{"previews_enabled":false}""")]
+    [InlineData("""{"enabled":false,"previews_enabled":"false"}""")]
+    public async Task Unverified_Subdomain_Never_Attaches_Custom_Domain(string settings)
+    {
+        _host = "dashboard.example.com";
+        var response = JsonSerializer.Deserialize<JsonElement>(settings);
+        _subdomainResponse = _ => response;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => DeployIngestionAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("preview", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(16, _subdomainReads);
+        Assert.Equal(JsonValueKind.Undefined, _domainRequest.ValueKind);
+        Assert.Single(_commands);
+        Assert.Empty(_deletes);
+    }
+
+    [Fact]
+    public async Task Cancellation_Stops_Subdomain_Rechecks()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        _subdomainResponse = _ =>
+        {
+            cancellation.Cancel();
+            return new { enabled = true, previews_enabled = true };
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DeployIngestionAsync(cancellation.Token));
+        Assert.Equal(1, _subdomainReads);
+        Assert.Single(_commands);
+    }
+
+    private async Task DeployIngestionAsync(CancellationToken ct)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var http = CreateClient();
+            await File.WriteAllTextAsync(Path.Combine(dir.FullName, "wrangler.jsonc"), JsonSerializer.Serialize(new
+            {
+                name = Name,
+                workers_dev = _host.EndsWith(".workers.dev", StringComparison.Ordinal),
+                preview_urls = false,
+                vars = new { CF_DASHBOARD_OWNER = Name, OTLP_HOST = _host },
+            }), ct);
+            await CreateDeployer(http).DeployAsync(Name, dir.FullName, new Dictionary<string, string>(), false, ct);
         }
         finally
         {
@@ -204,7 +275,7 @@ public sealed class DashboardWorkerDeployerTests : HttpMessageHandler
             });
         return new(new DashboardApiClient(http, "fixture"), cli,
             new CloudflareDeployContext { ApiToken = "fixture", AccountId = "account", Step = null!, Environment = environment! },
-            NullLogger.Instance);
+            NullLogger.Instance, subdomainRetryDelay: TimeSpan.Zero);
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -226,11 +297,19 @@ public sealed class DashboardWorkerDeployerTests : HttpMessageHandler
         }
         if (_owner == null && path.EndsWith("/settings", StringComparison.Ordinal))
             return new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (path.EndsWith("/subdomain", StringComparison.Ordinal) && _subdomainResponse is not null)
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            var settings = _subdomainResponse(++_subdomainReads);
+            return settings is null
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, result = settings }) };
+        }
         object result = path switch
         {
             "/accounts/account/workers/scripts/test-dashboard/subdomain" => new
             {
-                enabled = _host.EndsWith(".workers.dev", StringComparison.Ordinal), previews_enabled = _preview,
+                enabled = _host.EndsWith(".workers.dev", StringComparison.Ordinal), previews_enabled = false,
             },
             "/accounts/account/workers/domains" when !_domainAttached => Array.Empty<object>(),
             "/accounts/account/workers/domains" => new object[]

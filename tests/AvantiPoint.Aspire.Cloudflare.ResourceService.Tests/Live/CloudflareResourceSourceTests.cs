@@ -50,6 +50,45 @@ public sealed class CloudflareResourceSourceTests
             Assert.Fail("No console entries expected without a verified Worker name.");
     }
 
+    [Theory]
+    [InlineData("shop-prod-cloudflare-payments-processor-01", true)]
+    [InlineData("token-exchange", true)]
+    [InlineData("worker-" + Read, false)]
+    [InlineData(Signing, false)]
+    [InlineData(ResourceEndpoint.Key, false)]
+    [InlineData("invalid.name", false)]
+    public async Task Worker_correlation_uses_the_public_script_identity_without_exposing_credentials(
+        string script, bool visible)
+    {
+        using var http = new HttpClient(new ReadHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/deployments", StringComparison.Ordinal)
+                ? Result(new { deployments = new[] { new { id = "active" } } })
+                : Result(new { enabled = false })));
+        var resource = new DashboardResource
+        {
+            Name = "router", Type = "Worker", CloudflareId = script,
+            Properties = new() { ["service.name"] = script, ["className"] = Signing }
+        };
+        var source = new CloudflareResourceSource(http, Settings(resource, allowRestart: true), TimeProvider.System);
+        var snapshot = Assert.Single(await source.GetSnapshotAsync(TestContext.Current.CancellationToken));
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["CF_DASHBOARD_APPLICATION"] = "store",
+            ["CF_DASHBOARD_ENVIRONMENT"] = "stage",
+            ["CF_DASHBOARD_READ_TOKEN"] = Read,
+            ["CF_DASHBOARD_COMMAND_TOKEN"] = Signing,
+            ["Dashboard:ResourceServiceClient:ApiKey"] = ResourceEndpoint.Key
+        }).Build();
+        var mapper = new DashboardResourceMapper(ResourceServerOptions.Read(config));
+        var mapped = mapper.Map(snapshot, new Dictionary<string, string> { [snapshot.Name] = mapper.GetName(snapshot) });
+        Assert.Equal(visible ? script : "router", mapped.Name);
+        Assert.Equal("router", mapped.DisplayName);
+        Assert.Equal(mapped.Name, Assert.Single(mapped.Properties, p => p.Name == "service.name").Value.StringValue);
+        Assert.DoesNotContain(Signing, mapped.ToString());
+        if (!visible)
+            Assert.DoesNotContain(script, mapped.ToString());
+    }
+
     [Fact]
     public async Task Restart_rejects_different_worker_domains_and_missing_opt_in()
     {

@@ -81,6 +81,82 @@ public class CloudflareTokenValidatorTests
         Assert.Equal([AccountPath], handler.Paths);
     }
 
+    [Fact]
+    public async Task Pages_accepts_a_regular_user_token_without_probing_project_access()
+    {
+        var handler = new VerificationHandler((HttpStatusCode.Unauthorized, Denied), (HttpStatusCode.OK, Active));
+        using var http = new HttpClient(handler) { BaseAddress = CloudflareApiClient.BaseAddress };
+        await CreateValidator(http).ValidateAsync(Token, "one", [CloudflareScopes.PagesEdit], TestContext.Current.CancellationToken);
+        Assert.Equal([AccountPath, UserPath], handler.Paths);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, Denied)]
+    [InlineData(HttpStatusCode.Unauthorized, """{"success":false,"errors":[{"code":123}]}""")]
+    public async Task Pages_probe_requires_matching_rejections_from_both_endpoints(HttpStatusCode accountStatus, string body)
+    {
+        var handler = new VerificationHandler((accountStatus, body), (HttpStatusCode.Unauthorized, Denied));
+        using var http = new HttpClient(handler) { BaseAddress = CloudflareApiClient.BaseAddress };
+        await Assert.ThrowsAsync<CloudflareApiException>(() =>
+            CreateValidator(http).ValidateAsync(Token, "one", [CloudflareScopes.PagesEdit], TestContext.Current.CancellationToken));
+        Assert.Equal([AccountPath, UserPath], handler.Paths);
+    }
+
+    [Fact]
+    public async Task Wrangler_OAuth_probe_requires_the_exact_Pages_account_and_cannot_authorize_other_services()
+    {
+        var rejected = (HttpStatusCode.Unauthorized, Denied);
+        var handler = new VerificationHandler(rejected, rejected, (HttpStatusCode.OK, """{"success":true,"result":[]}"""),
+            rejected, rejected, rejected, rejected, (HttpStatusCode.Forbidden, Denied));
+        using var http = new HttpClient(handler) { BaseAddress = CloudflareApiClient.BaseAddress };
+        var validator = CreateValidator(http);
+        var ct = TestContext.Current.CancellationToken;
+
+        await validator.ValidateAsync(Token, "one", [CloudflareScopes.PagesEdit], ct);
+        await Assert.ThrowsAsync<CloudflareApiException>(() =>
+            validator.ValidateAsync(Token, "one", [CloudflareScopes.PagesEdit, CloudflareScopes.D1Edit], ct));
+        await Assert.ThrowsAsync<CloudflareApiException>(() =>
+            validator.ValidateAsync(Token, "two", [CloudflareScopes.PagesEdit], ct));
+
+        Assert.Equal([AccountPath, UserPath, "/client/v4/accounts/one/pages/projects?per_page=1",
+            AccountPath, UserPath, "/client/v4/accounts/two/tokens/verify", UserPath,
+            "/client/v4/accounts/two/pages/projects?per_page=1"], handler.Paths);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, Denied)]
+    [InlineData(HttpStatusCode.OK, """{"success":true,"result":null}""")]
+    [InlineData(HttpStatusCode.OK, """{"success":true,"result":{}}""")]
+    [InlineData(HttpStatusCode.OK, "malformed")]
+    [InlineData(HttpStatusCode.Unauthorized, Denied)]
+    [InlineData(HttpStatusCode.TooManyRequests, """{"success":true,"result":[]}""")]
+    public async Task Failed_Pages_probe_is_rejected_and_redacted(HttpStatusCode status, string body)
+    {
+        var rejected = (HttpStatusCode.Unauthorized, Denied);
+        var handler = new VerificationHandler(rejected, rejected, (status, body));
+        using var http = new HttpClient(handler) { BaseAddress = CloudflareApiClient.BaseAddress };
+
+        var error = await Assert.ThrowsAsync<CloudflareApiException>(() =>
+            CreateValidator(http).ValidateAsync(Token, "one", [CloudflareScopes.PagesEdit], TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(Token, error.ToString());
+        Assert.Equal([AccountPath, UserPath, "/client/v4/accounts/one/pages/projects?per_page=1"], handler.Paths);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """{"success":true,"result":{"status":"expired"}}""")]
+    [InlineData(HttpStatusCode.Forbidden, Denied)]
+    [InlineData(HttpStatusCode.Unauthorized, """{"success":false,"errors":[{"code":123}]}""")]
+    [InlineData(HttpStatusCode.TooManyRequests, Denied)]
+    public async Task Pages_probe_never_overrides_inactive_or_unexpected_user_verification(HttpStatusCode status, string body)
+    {
+        var handler = new VerificationHandler((HttpStatusCode.Unauthorized, Denied), (status, body));
+        using var http = new HttpClient(handler) { BaseAddress = CloudflareApiClient.BaseAddress };
+
+        await Assert.ThrowsAsync<CloudflareApiException>(() =>
+            CreateValidator(http).ValidateAsync(Token, "one", [CloudflareScopes.PagesEdit], TestContext.Current.CancellationToken));
+        Assert.Equal([AccountPath, UserPath], handler.Paths);
+    }
+
     private static CloudflareTokenValidator CreateValidator(HttpClient http)
         => new(new CloudflareApiClient(http, NullLogger<CloudflareApiClient>.Instance), NullLogger<CloudflareTokenValidator>.Instance);
 

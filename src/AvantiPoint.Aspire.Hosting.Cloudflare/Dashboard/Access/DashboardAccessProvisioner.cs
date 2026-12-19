@@ -30,17 +30,8 @@ internal sealed class DashboardAccessProvisioner(DashboardApiClient client)
         var policy = existing is null ? default : await GetOwnedPolicyAsync(access, existing, owner, ct).ConfigureAwait(false);
         var idp = await GetIdentityProviderAsync(access, apps, ct).ConfigureAwait(false);
         var desired = new DashboardAccessPolicy(owner, accountId, idp, mode, users);
-        if (existing is not null)
-        {
-            var current = await client.SendAsync(HttpMethod.Get, $"{access}/apps/{existing}", null, ct).ConfigureAwait(false);
-            if (Id(current) != existing || !Owned(current, owner, hostname))
-                throw new InvalidOperationException("Refusing to update a Dashboard Access application whose owner or hostname has changed.");
-            if (Matches(current, owner, hostname, idp, sessionDuration) && desired.Matches(policy, sessionDuration))
-                return Binding(current, existing, team, users);
-        }
-
         // Inline policy replacement is scoped to this app. Never edit a shared reusable policy.
-        var body = new
+        object Application(object inlinePolicy) => new
         {
             type = "self_hosted",
             name = AppName(owner),
@@ -52,17 +43,48 @@ internal sealed class DashboardAccessProvisioner(DashboardApiClient client)
             options_preflight_bypass = false,
             http_only_cookie_attribute = true,
             app_launcher_visible = false,
-            policies = new[] { desired.ToRequest() },
+            policies = new[] { inlinePolicy },
         };
+
+        if (existing is not null)
+        {
+            var path = $"{access}/apps/{existing}";
+            var current = await client.SendAsync(HttpMethod.Get, path, null, ct).ConfigureAwait(false);
+            if (Id(current) != existing || !Owned(current, owner, hostname))
+                throw new InvalidOperationException("Refusing to update a Dashboard Access application whose owner or hostname has changed.");
+            var settingsMatch = Matches(current, owner, hostname, idp, sessionDuration);
+            if (settingsMatch && desired.Matches(policy, sessionDuration))
+                return Binding(current, existing, team, users);
+
+            async Task VerifyBlockAsync()
+            {
+                var app = await client.SendAsync(HttpMethod.Get, path, null, ct).ConfigureAwait(false);
+                if (Id(app) != existing || !Matches(app, owner, hostname, idp, sessionDuration) ||
+                    !desired.IsBlocked(await GetOwnedPolicyAsync(access, existing, owner, ct).ConfigureAwait(false)))
+                    throw new InvalidOperationException("Could not confirm the Dashboard Access block during session revocation. Retry deployment.");
+            }
+
+            // Never commit the final allow policy before revoking previous sessions.
+            // An interrupted update leaves the block in Cloudflare, so another runner
+            // will resume revocation even if the deployment configuration changed.
+            if (!settingsMatch || !desired.IsBlocked(policy))
+            {
+                var blocked = await client.SendAsync(HttpMethod.Put, path, Application(desired.BlockDuringRevocation()), ct).ConfigureAwait(false);
+                if (Id(blocked) != existing)
+                    throw new InvalidOperationException("The updated Access application ID differs from the managed application.");
+                await VerifyBlockAsync().ConfigureAwait(false);
+            }
+            await client.SendAsync(HttpMethod.Post, $"{path}/revoke_tokens", null, ct).ConfigureAwait(false);
+            await VerifyBlockAsync().ConfigureAwait(false);
+        }
+
+        var body = Application(desired.ToRequest());
         var result = existing is null
             ? await client.SendAsync(HttpMethod.Post, $"{access}/apps", body, ct).ConfigureAwait(false)
             : await client.SendAsync(HttpMethod.Put, $"{access}/apps/{existing}", body, ct).ConfigureAwait(false);
         var id = Id(result);
         if (existing is not null && id != existing)
             throw new InvalidOperationException("The updated Access application ID differs from the managed application.");
-
-        if (existing is not null)
-            await client.SendAsync(HttpMethod.Post, $"{access}/apps/{id}/revoke_tokens", null, ct).ConfigureAwait(false);
 
         // Verify the effective policy before providing any audience to the Worker.
         var saved = await client.SendAsync(HttpMethod.Get, $"{access}/apps/{id}", null, ct).ConfigureAwait(false);

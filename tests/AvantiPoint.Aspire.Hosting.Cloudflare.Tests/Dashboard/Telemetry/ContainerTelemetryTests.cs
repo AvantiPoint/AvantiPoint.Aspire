@@ -28,6 +28,39 @@ public class ContainerTelemetryTests
         Assert.DoesNotContain("restartFromDashboard", worker);
     }
 
+    [Theory]
+    [InlineData("OTEL_SDK_DISABLED", "true")]
+    [InlineData("OTEL_CONFIG_FILE", "otel.yaml")]
+    [InlineData("OTEL_EXPERIMENTAL_CONFIG_FILE", "otel.yaml")]
+    [InlineData("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://traces.example.com")]
+    [InlineData("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "Authorization=Bearer%20private")]
+    [InlineData("OTEL_EXPORTER_OTLP_METRICS_PROTOCOL", "http/protobuf")]
+    [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer%20private")]
+    [InlineData("OTEL_EXPORTER_OTLP_HEADERS", "x-otlp-api-key=private,custom=additional")]
+    public async Task Loopback_exporter_does_not_erase_explicit_configuration(string key, string value)
+    {
+        var bindings = await PublishAsync(key, local: true, customValue: value);
+        Assert.Null(bindings.Telemetry);
+        Assert.Contains(key, bindings.Names);
+        var worker = WorkerShimGenerator.GenerateWorker("Api", "API", 8080, "10m", bindings);
+        Assert.DoesNotContain(ContainerTelemetry.IngestionSecret, worker);
+        Assert.DoesNotContain("private", worker);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Local_dashboard_defaults_are_replaced_without_publishing_local_credentials(bool conflict, bool replace)
+    {
+        var bindings = await PublishAsync(conflict ? "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" : null,
+            local: true, replace: replace);
+        Assert.NotNull(bindings.Telemetry);
+        Assert.Equal(["OTEL_SERVICE_NAME"], bindings.Names);
+        var worker = WorkerShimGenerator.GenerateWorker("Api", "API", 8080, "10m", bindings);
+        Assert.Contains(ContainerTelemetry.IngestionSecret, worker);
+        Assert.DoesNotContain("private", worker);
+    }
+
     [Fact]
     public async Task Custom_retry_policy_remains_an_application_binding()
     {
@@ -81,7 +114,8 @@ public class ContainerTelemetryTests
     }
 
     private static async Task<ContainerBindings> PublishAsync(
-        string? customKey, bool publish = true, bool enabled = true, bool automatic = true, bool replace = false)
+        string? customKey, bool publish = true, bool enabled = true, bool automatic = true, bool replace = false,
+        bool local = false, string customValue = "https://collector.example.com")
     {
         var builder = DistributedApplication.CreateBuilder(publish ? ["--operation", "publish", "--output-path", "."] : Array.Empty<string>());
         var environment = builder.AddCloudflareEnvironment();
@@ -94,8 +128,12 @@ public class ContainerTelemetryTests
         var app = builder.AddResource(new ProjectResource("orders"))
             .WithEnvironment("OTEL_SERVICE_NAME", "orders")
             .PublishAsCloudflareContainer(environment);
+        if (local)
+            app.WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+                .WithEnvironment("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc")
+                .WithEnvironment("OTEL_EXPORTER_OTLP_HEADERS", "x-otlp-api-key=private");
         if (customKey is not null)
-            app.WithEnvironment(customKey, "https://collector.example.com");
+            app.WithEnvironment(customKey, customValue);
         return await ContainerEnvironment.CollectBindingNamesAsync(app.Resource, builder.ExecutionContext, TestContext.Current.CancellationToken);
     }
 }

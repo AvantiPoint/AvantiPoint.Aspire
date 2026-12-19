@@ -29,7 +29,7 @@ public static class CloudflarePagesExtensions
 
     /// <summary>
     /// Deploys this JavaScript app (e.g. created with <c>AddViteApp</c>/<c>AddNodeApp</c>) to a specific
-    /// Cloudflare environment during <c>aspire deploy</c>. The app's build is run during publish and the
+    /// Cloudflare environment during <c>aspire deploy</c>. By default the app builds during publish and the
     /// output directory is uploaded with <c>wrangler pages deploy</c>.
     /// </summary>
     [AspireExport("publishAsCloudflarePagesInEnvironment", RunSyncOnBackgroundThread = true)]
@@ -55,6 +55,7 @@ public static class CloudflarePagesExtensions
             OutputDirectory = options.OutputDirectory,
             Branch = options.Branch,
             BuildCommand = options.BuildCommand,
+            BuildOnDeploy = options.BuildOnDeploy,
             SkipBuild = options.SkipBuild,
             WorkingDirectory = (app.Resource as ExecutableResource)?.WorkingDirectory,
         });

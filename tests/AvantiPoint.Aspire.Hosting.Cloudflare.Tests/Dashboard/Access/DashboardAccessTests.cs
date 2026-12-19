@@ -113,11 +113,76 @@ public sealed class DashboardAccessTests : IDisposable
         Assert.Equal(["POST identity_providers", "POST apps"], _handler.Writes);
         _handler.Writes.Clear();
         await EnsureAsync(CloudflareDashboardAccessMode.ExplicitUsers, emails: ["ops@example.com"]);
-        Assert.Equal(["PUT apps/app", "POST apps/app/revoke_tokens"], _handler.Writes);
+        Assert.Equal(["PUT apps/app", "POST apps/app/revoke_tokens", "PUT apps/app"], _handler.Writes);
         _handler.Writes.Clear();
         await DeleteAsync();
         await DeleteAsync();
         Assert.Equal(["DELETE apps/app"], _handler.Writes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_fresh_runner_resumes_after_failed_revocation_or_failed_final_policy_write(bool failRevocation)
+    {
+        await EnsureAsync(CloudflareDashboardAccessMode.ExplicitUsers, emails: ["guest@example.com"]);
+        _handler.Writes.Clear();
+        _handler.FailRevocation = failRevocation;
+        _handler.FailAllowUpdate = !failRevocation;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => EnsureAsync(CloudflareDashboardAccessMode.AccountMembers));
+        Assert.Equal(failRevocation ? 2 : 3, _handler.Writes.Count);
+        var blocked = Assert.Single(_handler.App!["policies"]!.AsArray())!;
+        Assert.Equal("deny", blocked["decision"]!.GetValue<string>());
+        Assert.Empty(Assert.Single(blocked["include"]!.AsArray())!["everyone"]!.AsObject());
+        Assert.Null(blocked["require"]);
+        Assert.Null(blocked["exclude"]);
+
+        _handler.FailRevocation = _handler.FailAllowUpdate = false;
+        _handler.Writes.Clear();
+        var retry = new DashboardAccessProvisioner(new DashboardApiClient(_client, "second-fake-token"));
+        await retry.EnsureAsync(AccessApiHandler.Account, Owner, Host, CloudflareDashboardAccessMode.AccountMembers,
+            [], "8h", true, TestContext.Current.CancellationToken);
+        Assert.Equal(["POST apps/app/revoke_tokens", "PUT apps/app"], _handler.Writes);
+        var saved = Assert.Single(_handler.App!["policies"]!.AsArray())!;
+        Assert.Equal("allow", saved["decision"]!.GetValue<string>());
+        Assert.Equal(AccessApiHandler.Account, saved["include"]![0]!["cloudflare_account_member"]!["account_id"]!.GetValue<string>());
+
+        _handler.Writes.Clear();
+        await EnsureAsync(CloudflareDashboardAccessMode.AccountMembers);
+        Assert.Empty(_handler.Writes);
+    }
+
+    [Fact]
+    public async Task Negative_revocation_envelope_keeps_the_block_even_on_http_accepted()
+    {
+        await EnsureAsync();
+        _handler.Writes.Clear();
+        _handler.RejectRevocation = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => EnsureAsync(CloudflareDashboardAccessMode.AccountMembers));
+        Assert.Equal(["PUT apps/app", "POST apps/app/revoke_tokens"], _handler.Writes);
+        Assert.Equal("deny", _handler.App!["policies"]![0]!["decision"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Unconfirmed_block_stops_update_before_revocation()
+    {
+        await EnsureAsync();
+        _handler.Writes.Clear();
+        _handler.WeakenBlock = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => EnsureAsync(CloudflareDashboardAccessMode.AccountMembers));
+        Assert.Equal(["PUT apps/app"], _handler.Writes);
+    }
+
+    [Fact]
+    public async Task Ownership_change_during_revocation_prevents_final_allow_write()
+    {
+        await EnsureAsync();
+        _handler.Writes.Clear();
+        _handler.ChangeHostnameAfterRevocation = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => EnsureAsync(CloudflareDashboardAccessMode.AccountMembers));
+        Assert.Equal(["PUT apps/app", "POST apps/app/revoke_tokens"], _handler.Writes);
+        Assert.Equal("deny", _handler.App!["policies"]![0]!["decision"]!.GetValue<string>());
     }
 
     [Fact]
@@ -137,7 +202,7 @@ public sealed class DashboardAccessTests : IDisposable
         _handler.Writes.Clear();
         _handler.App!["policies"]![0]!["session_duration"] = "168h";
         await EnsureAsync();
-        Assert.Equal(["PUT apps/app", "POST apps/app/revoke_tokens"], _handler.Writes);
+        Assert.Equal(["PUT apps/app", "POST apps/app/revoke_tokens", "PUT apps/app"], _handler.Writes);
         Assert.Null(_handler.App!["policies"]![0]!["session_duration"]);
     }
 

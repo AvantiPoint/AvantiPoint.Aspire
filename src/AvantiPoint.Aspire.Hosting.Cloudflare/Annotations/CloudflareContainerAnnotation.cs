@@ -1,3 +1,5 @@
+using Aspire.Hosting.ApplicationModel;
+
 namespace AvantiPoint.Aspire.Hosting.Cloudflare;
 
 /// <summary>Marks a project for deployment as a Cloudflare Container within an environment.</summary>
@@ -17,8 +19,9 @@ internal sealed class CloudflareContainerAnnotation(CloudflareEnvironmentResourc
     /// <summary>Directory the generated artifacts (Dockerfile, worker.js, wrangler.jsonc) are written to.</summary>
     public string? WorkingDirectory { get; set; }
 
-    // Only names and deployment decisions survive publish. Tokens are read at deploy time.
+    // Keep binding names and in-model references, never resolved environment values.
     internal IReadOnlyList<string>? PublishedBindingNames { get; set; }
+    internal IReadOnlyList<IResource> PublishedBindingReferences { get; set; } = [];
     internal bool UsesDashboardTelemetry { get; set; }
     internal bool AllowsDashboardRestart { get; set; }
 }

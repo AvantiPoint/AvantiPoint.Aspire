@@ -14,9 +14,15 @@ public sealed class CloudflarePagesOptions
     /// <summary>The Pages branch to deploy to (controls production vs. preview). Defaults to <c>main</c>.</summary>
     public string Branch { get; set; } = "main";
 
-    /// <summary>The command run to produce the build output during publish. Defaults to <c>npm run build</c>.</summary>
+    /// <summary>The command run to produce the build output. Defaults to <c>npm run build</c>.</summary>
     public string BuildCommand { get; set; } = "npm run build";
 
-    /// <summary>When <c>true</c>, the build is not run during publish (the output directory is assumed to exist).</summary>
+    /// <summary>
+    /// Defer the build and its environment variable resolution from publish to deploy. Use this when
+    /// an earlier deployment step supplies a build input, such as an API's public URL.
+    /// </summary>
+    public bool BuildOnDeploy { get; set; }
+
+    /// <summary>Use prebuilt output, skipping the build in both phases even when <see cref="BuildOnDeploy"/> is set.</summary>
     public bool SkipBuild { get; set; }
 }
