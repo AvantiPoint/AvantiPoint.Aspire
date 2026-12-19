@@ -30,7 +30,8 @@ internal static class DashboardInventoryBuilder
         var cloudflareMembers = members.OrderBy(r => r.Name, StringComparer.Ordinal).ToArray();
         if (environment.SharedDashboard is { } shared)
         {
-            foreach (var (applicationResource, member) in shared.Members.OrderBy(m => m.Key.Name, StringComparer.Ordinal))
+            var applications = shared.Members.OrderBy(m => m.Key.Name, StringComparer.Ordinal).ToArray();
+            foreach (var (applicationResource, member) in applications)
             {
                 var parent = member.Environment;
                 if (!model.Resources.Contains(applicationResource) || !model.Resources.Contains(parent) ||
@@ -41,9 +42,15 @@ internal static class DashboardInventoryBuilder
                     {
                         Name = parent.Name, Type = "AzureContainerAppEnvironment", Properties = { ["provider"] = "Azure" }
                     });
+            }
+            // Resolve forward references only after the whole Dashboard membership is known.
+            foreach (var (applicationResource, member) in applications)
+            {
+                var parent = member.Environment;
                 var app = new DashboardResource
                 {
                     Name = applicationResource.Name, Type = "AzureContainerApp", Parent = parent.Name,
+                    References = ReferenceNames(applicationResource, parent, members),
                     Properties = { ["provider"] = "Azure", ["service.name"] = applicationResource.Name }
                 };
                 if (member.HealthPath is not null) app.Properties["health.path"] = member.HealthPath;
@@ -88,6 +95,20 @@ internal static class DashboardInventoryBuilder
             && targets.All(t => ReferenceEquals(t.Environment, environment));
     }
 
+    private static string[] ReferenceNames(IResource resource, IResource? parent, HashSet<IResource> members,
+        IEnumerable<IResource>? bindings = null) =>
+        resource.Annotations.OfType<ResourceRelationshipAnnotation>().Where(r => !IsParent(r)).Select(r => r.Resource)
+            .Concat(resource.Annotations.OfType<WaitAnnotation>().Select(w => w.Resource))
+            .Concat(bindings ?? [])
+            .Where(r => r.Name != resource.Name && r.Name != parent?.Name && IsMember(r, members))
+            .Select(r => r.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+    // Aspire can wrap a Vite app in a different resource in the model. Only accept
+    // aliases sharing the actual annotations, never a matching name from another deployment.
+    private static bool IsMember(IResource resource, HashSet<IResource> members) =>
+        members.Contains(resource) || members.Any(member =>
+            member.Name == resource.Name && ReferenceEquals(member.Annotations, resource.Annotations));
+
     private static async Task<DashboardResource> DescribeAsync(
         IResource resource,
         CloudflareEnvironmentResource environment,
@@ -104,17 +125,14 @@ internal static class DashboardInventoryBuilder
             _ => metadata?.Identity ?? ("CloudflareResource", null)
         };
 
-        var relationships = resource.Annotations.OfType<ResourceRelationshipAnnotation>().ToArray();
         var parent = (resource as IResourceWithParent)?.Parent
-            ?? relationships.LastOrDefault(IsParent)?.Resource;
-        var references = relationships.Where(r => !IsParent(r)).Select(r => r.Resource)
-            .Concat(resource.Annotations.OfType<WaitAnnotation>().Select(w => w.Resource))
-            .ToHashSet<IResource>(ReferenceEqualityComparer.Instance);
+            ?? resource.Annotations.OfType<ResourceRelationshipAnnotation>().LastOrDefault(IsParent)?.Resource;
+        IEnumerable<IResource>? bindings = null;
 
         var names = container?.PublishedBindingNames;
         if (container is { PublishedBindingNames: not null })
         {
-            references.UnionWith(container.PublishedBindingReferences);
+            bindings = container.PublishedBindingReferences;
         }
         else if (resource is IResourceWithEnvironment)
         {
@@ -126,7 +144,7 @@ internal static class DashboardInventoryBuilder
                 await callback.Callback(context).ConfigureAwait(false);
             }
             names = [.. context.EnvironmentVariables.Keys];
-            references.UnionWith(BindingReferences(context.EnvironmentVariables.Values, environment));
+            bindings = BindingReferences(context.EnvironmentVariables.Values, environment);
         }
 
         var entry = new DashboardResource
@@ -135,8 +153,7 @@ internal static class DashboardInventoryBuilder
             Type = type,
             CloudflareId = IsIdentifier(id) ? id : null,
             Parent = parent is not null && members.Contains(parent) && !ReferenceEquals(parent, resource) ? parent.Name : environment.Name,
-            References = references.Where(r => members.Contains(r) && !ReferenceEquals(r, resource) && !ReferenceEquals(r, parent))
-                .Select(r => r.Name).Order(StringComparer.Ordinal).ToArray(),
+            References = ReferenceNames(resource, parent, members, bindings),
             EnvironmentVariableNames = (names ?? []).Where(IsIdentifier).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             Properties = { ["provider"] = "Cloudflare", ["service.name"] = resource.Name }
         };

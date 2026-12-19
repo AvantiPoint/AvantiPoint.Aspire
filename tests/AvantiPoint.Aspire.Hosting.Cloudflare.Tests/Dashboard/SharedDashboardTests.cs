@@ -58,6 +58,29 @@ public class SharedDashboardTests
     }
 
     [Fact]
+    public async Task Azure_references_include_later_enrollments_and_only_same_dashboard_dependencies()
+    {
+        var builder = PublishBuilder();
+        var cf = builder.AddCloudflareEnvironment();
+        var other = builder.AddCloudflareEnvironment("other");
+        var shared = cf.AddSharedDashboard("dashboard");
+        var azure = builder.AddAzureContainerAppEnvironment("azure");
+        var api = builder.AddContainer("api", "example").WithComputeEnvironment(azure).WithSharedDashboard(shared);
+        var backend = builder.AddContainer("backend", "example").WithComputeEnvironment(azure).WithSharedDashboard(shared);
+        var worker = builder.AddContainer("worker", "example").WithComputeEnvironment(azure).WithSharedDashboard(shared);
+        var unrelated = builder.AddContainer("unrelated", "example").WithComputeEnvironment(azure);
+        var site = builder.AddViteApp("site", ".").PublishAsCloudflarePages(cf);
+        var foreign = builder.AddViteApp("foreign", ".").PublishAsCloudflarePages(other);
+        api.WithReferenceRelationship(backend.Resource).WithReferenceRelationship(site.Resource)
+            .WithReferenceRelationship(unrelated.Resource).WithReferenceRelationship(foreign.Resource)
+            .WaitFor(backend).WaitFor(worker);
+
+        var inventory = await BuildAsync(builder, cf);
+        var entry = Assert.Single(inventory.Resources, resource => resource.Name == "api");
+        Assert.Equal(["backend", "site", "worker"], entry.References);
+    }
+
+    [Fact]
     public async Task Azure_exporter_uses_the_Dashboard_destination_and_a_separate_secret_parameter()
     {
         var builder = PublishBuilder();
