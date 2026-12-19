@@ -11,6 +11,7 @@ internal sealed class DashboardDeployment
     public Uri IngestionEndpoint { get; init; } = null!;
     public Uri BrowserEndpoint { get; init; } = null!;
     public string Directory { get; init; } = "";
+    internal AvantiPoint.Aspire.Cloudflare.ResourceService.Model.DashboardInventory? SharedInventory { get; set; }
     public string IngestionDirectory => Path.Combine(Directory, "ingestion");
     [System.Text.Json.Serialization.JsonIgnore]
     public string? TelemetryToken { get; set; }

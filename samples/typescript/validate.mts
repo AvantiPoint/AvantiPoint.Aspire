@@ -7,11 +7,12 @@ const token = await builder.addDeploymentParameter('test-token', { secret: true 
 const environment = await builder.addCloudflareEnvironment({ name: 'test-cloudflare', apiToken: token });
 let dashboardConfigured = false;
 await environment.withDashboard({ enabled: false });
-await environment.withDashboardVersion('17.0.2');
 await environment.withDashboardDomain('dashboard.example.com', { ingestionDomain: 'otlp.example.com' });
 await environment.configureDashboard(async options => {
     assert.equal(await options.enabled.get(), true);
-    assert.equal(await options.version.get(), '17.0.2');
+    assert.equal(await options.version.get(), null);
+    await options.version.set('latest-stable');
+    assert.equal(await options.version.get(), 'latest-stable');
     assert.equal(await options.domain.get(), 'dashboard.example.com');
     assert.equal(await options.ingestionDomain.get(), 'otlp.example.com');
     assert.equal(await options.automaticTelemetry.get(), true);
@@ -25,6 +26,15 @@ await environment.configureDashboard(async options => {
     dashboardConfigured = true;
 });
 assert.ok(dashboardConfigured, 'Dashboard options must round-trip before configureDashboard returns');
+
+const sharedDashboard = await environment.addSharedDashboard('shared-dashboard');
+assert.equal(await sharedDashboard.getResourceName(), 'shared-dashboard');
+const azure = await builder.addAzureContainerAppEnvironment('azure');
+const azureApi = await builder.addDotnetProject('azure-api', '../hybrid/Hybrid.Api/Hybrid.Api.csproj', {
+    excludeLaunchProfile: true
+}).withHttpEndpoint({ name: 'http' }).withExternalHttpEndpoints().withComputeEnvironment(azure);
+const enrolled = await azureApi.withSharedDashboard(sharedDashboard, { healthPath: '/health' });
+assert.equal(await enrolled.getResourceName(), 'azure-api');
 
 const database = await environment.addD1DatabaseInEnvironment('database', { databaseName: 'app-data' })
     .runAsEmulator().withLocationHint('weur').withAccessToken(token);

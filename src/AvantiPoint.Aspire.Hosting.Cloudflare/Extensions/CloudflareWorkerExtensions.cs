@@ -60,7 +60,7 @@ public static class CloudflareWorkerExtensions
             : ("wrangler", []);
 
         var resource = new CloudflareWorkerResource(name, command, fullDirectory, environment.Resource);
-        var worker = builder.AddResource(resource).ExcludeFromManifest();
+        var worker = builder.AddResource(resource).WithComputeEnvironment(environment).ExcludeFromManifest();
 
         if (builder.ExecutionContext.IsRunMode)
         {

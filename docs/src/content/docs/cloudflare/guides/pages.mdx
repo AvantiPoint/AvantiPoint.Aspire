@@ -44,7 +44,7 @@ builder.AddViteApp("web", "../web")
         options.OutputDirectory = "dist";    // build output dir (Vite default)
         options.Branch = "main";             // production branch
         options.BuildCommand = "npm run build";
-        options.BuildOnDeploy = false;       // defer the build until deployment
+        options.BuildOnDeploy = false;       // set true to defer the build until deployment
         options.SkipBuild = false;           // set true if the output is already built
     });
 ```
@@ -72,7 +72,9 @@ await builder.addViteApp('web', '../web').publishAsCloudflarePages({
 
 The [hybrid sample](https://github.com/AvantiPoint/AvantiPoint.Aspire/tree/master/samples/hybrid) uses one AppHost to deploy ASP.NET Core on Azure Container Apps and Astro on Cloudflare Pages. Aspire resolves the public Azure endpoint after provisioning. The AppHost orders the Cloudflare deploy step after the Azure compute deployment and passes the endpoint to Astro as `PUBLIC_API_URL`.
 
-Set `BuildOnDeploy` to `true` when your build needs outputs from another deployment step. This delays both environment resolution and the build until just before Pages project creation and upload. You must also configure the pipeline dependency on the step that supplies those values. By default the build still runs during publish. `SkipBuild` takes precedence over either setting.
+The sample [shares the Cloudflare Dashboard with Azure Container Apps](../../dashboard/deployment/#share-with-azure-container-apps). The resource tree shows the Pages site and a Worker alongside the Azure environment and API. A browser refresh calls Azure directly. Static assets do not emit server telemetry. To see activity on both providers, call the separate Worker probe and search **Structured logs** for its returned request ID.
+
+Set `BuildOnDeploy` to `true` when your build needs outputs from another deployment step. This delays both environment resolution and the build until just before Pages project creation and upload. The shared Dashboard orders Cloudflare deployment after the Azure compute steps. Without it, add a pipeline dependency on the step that supplies those values. By default the build still runs during publish. `SkipBuild` takes precedence over either setting.
 
 ## Talking to your API
 

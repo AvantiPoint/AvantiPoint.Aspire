@@ -23,6 +23,25 @@ public class CloudflareWorkerTests
     }
 
     [Fact]
+    public void AddCloudflareWorker_PublishMode_Binds_To_Cloudflare_In_A_Hybrid_AppHost()
+    {
+        var builder = DistributedApplication.CreateBuilder(["--operation", "publish", "--output-path", "."]);
+        var azure = builder.AddAzureContainerAppEnvironment("azure");
+        var cf = builder.AddCloudflareEnvironment();
+        var api = builder.AddContainer("api", "example").WithComputeEnvironment(azure);
+
+        var worker = cf.AddCloudflareWorker("edge", AppContext.BaseDirectory)
+            .WithReferenceRelationship(api.Resource);
+
+        // Aspire needs an explicit compute target even though Wrangler publishes the Worker.
+#pragma warning disable ASPIRECOMPUTE002
+        Assert.Same(cf.Resource, worker.Resource.GetComputeEnvironment());
+        Assert.Same(azure.Resource, api.Resource.GetComputeEnvironment());
+#pragma warning restore ASPIRECOMPUTE002
+        Assert.Empty(worker.Resource.Annotations.OfType<EndpointAnnotation>());
+    }
+
+    [Fact]
     public void AddCloudflareWorker_RunMode_Exposes_Http_Endpoint()
     {
         var builder = DistributedApplication.CreateBuilder(Array.Empty<string>());

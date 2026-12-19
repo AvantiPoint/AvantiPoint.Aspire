@@ -27,7 +27,30 @@ internal static class DashboardInventoryBuilder
             .Where(r => BelongsTo(r, environment))
             .ToHashSet<IResource>(ReferenceEqualityComparer.Instance);
         var resources = new List<DashboardResource> { new() { Name = environment.Name, Type = "Cloudflare" } };
-        foreach (var resource in members.OrderBy(r => r.Name, StringComparer.Ordinal))
+        var cloudflareMembers = members.OrderBy(r => r.Name, StringComparer.Ordinal).ToArray();
+        if (environment.SharedDashboard is { } shared)
+        {
+            foreach (var (applicationResource, member) in shared.Members.OrderBy(m => m.Key.Name, StringComparer.Ordinal))
+            {
+                var parent = member.Environment;
+                if (!model.Resources.Contains(applicationResource) || !model.Resources.Contains(parent) ||
+                    !IsIdentifier(applicationResource.Name) || !IsIdentifier(parent.Name) || !members.Add(applicationResource))
+                    throw new InvalidOperationException("The shared Dashboard contains an invalid deployment member.");
+                if (members.Add(parent))
+                    resources.Add(new DashboardResource
+                    {
+                        Name = parent.Name, Type = "AzureContainerAppEnvironment", Properties = { ["provider"] = "Azure" }
+                    });
+                var app = new DashboardResource
+                {
+                    Name = applicationResource.Name, Type = "AzureContainerApp", Parent = parent.Name,
+                    Properties = { ["provider"] = "Azure", ["service.name"] = applicationResource.Name }
+                };
+                if (member.HealthPath is not null) app.Properties["health.path"] = member.HealthPath;
+                resources.Add(app);
+            }
+        }
+        foreach (var resource in cloudflareMembers)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsIdentifier(resource.Name))

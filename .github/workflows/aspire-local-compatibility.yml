@@ -47,6 +47,7 @@ jobs:
         if: matrix.apphost == 'Hybrid'
         working-directory: samples/hybrid
         run: |
+          node --test Hybrid.Worker/index.test.mjs
           npm ci --prefix Hybrid.Web
           npm run check --prefix Hybrid.Web
           dotnet build Hybrid.slnx

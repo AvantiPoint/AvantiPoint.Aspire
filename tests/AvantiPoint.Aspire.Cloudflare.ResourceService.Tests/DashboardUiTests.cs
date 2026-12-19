@@ -38,6 +38,13 @@ public sealed class DashboardUiTests
         config["Dashboard:ResourceServiceClient:ApiKey"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         config["Dashboard:Otlp:PrimaryApiKey"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var inventory = new DashboardInventory("store", "probe", [
+            new DashboardResource { Name = "azure", Type = "AzureContainerAppEnvironment" },
+            new DashboardResource
+            {
+                Name = "orders", Type = "AzureContainerApp", Parent = "azure",
+                Endpoints = new() { ["https"] = "https://orders.sample.eastus2.azurecontainerapps.io" },
+                Properties = new() { ["health.path"] = "/health" }
+            },
             new DashboardResource
             {
                 Name = "api", Type = "Container", CloudflareId = "store-api",
@@ -101,6 +108,10 @@ public sealed class DashboardUiTests
             var page = await browser.NewPageAsync(new() { Locale = "en-US" });
             await page.GotoAsync(origin + "/resources");
             await page.Locator(".resource-row-link[aria-label='api']").WaitForAsync();
+            await page.Locator(".resource-row-link[aria-label='orders']").ClickAsync();
+            await page.GetByText("HTTP 200", new() { Exact = true }).First.WaitForAsync();
+            await page.Locator("[aria-label='Parent: azure']").First.WaitForAsync();
+            Assert.Equal(0, await page.Locator("[aria-label='Restart orders']").CountAsync());
             await page.GotoAsync(origin + "/consolelogs/resource/api");
             await page.GetByText("[redacted]").First.WaitForAsync();
             await page.GetByText("catalog-console-2").First.WaitForAsync();

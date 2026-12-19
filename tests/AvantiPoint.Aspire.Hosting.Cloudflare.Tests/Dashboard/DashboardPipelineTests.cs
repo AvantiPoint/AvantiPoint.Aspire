@@ -22,6 +22,7 @@ public class DashboardPipelineTests
         var builder = DistributedApplication.CreateBuilder([]);
         var resource = builder.AddCloudflareEnvironment().Resource;
         Assert.True(resource.DashboardOptions.Enabled);
+        Assert.Null(resource.DashboardOptions.Version);
         Assert.True(resource.DashboardOptions.AutomaticTelemetry);
         Assert.False(resource.DashboardOptions.AllowRestart);
         Assert.Equal(CloudflareDashboardAccessMode.DeployerOnly, resource.DashboardOptions.AccessMode);
@@ -34,7 +35,7 @@ public class DashboardPipelineTests
     public async Task Opting_out_skips_Dashboard_during_publish()
     {
         var builder = DistributedApplication.CreateBuilder(["--operation", "publish", "--output-path", "."]);
-        var cf = builder.AddCloudflareEnvironment().WithDashboardVersion("17.0.1").WithDashboard(false);
+        var cf = builder.AddCloudflareEnvironment().WithDashboard(false);
         await using var app = builder.Build();
         await Publish(builder, cf.Resource, app.Services);
         Assert.Null(cf.Resource.Dashboard);

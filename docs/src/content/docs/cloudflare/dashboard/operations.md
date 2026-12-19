@@ -18,7 +18,9 @@ Keep generated files private. `resources.json` contains deployment metadata, inc
 
 ## Choose a Dashboard version
 
-By default, the integration looks for the stable version of the consuming `Aspire.Hosting` assembly. If Microsoft has not published that exact patch as an image, it can select a stable patch from the same servicing line and warn. Use [`WithDashboardVersion`](../deployment/#custom-hostnames) or the `Version` option to select a different policy.
+Leave `Version` unset to follow the AppHost SDK automatically. The integration reads the resolved `Aspire.Hosting.AppHost` version for .NET and the SDK's `Aspire.Hosting` version for TypeScript. It requests that exact image first. If Microsoft publishes an AppHost patch without a matching Dashboard image, deployment warns and selects the newest stable patch with the same major and minor version.
+
+When upgrading, remove the separate Dashboard version call from C# and TypeScript AppHosts and regenerate the TypeScript SDK with `aspire restore`. For a deliberate rollback or a latest-stable deployment, set `Version` in the [Dashboard options](../deployment/#ci-deployments).
 
 | Selection | Behavior |
 | --- | --- |

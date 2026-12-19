@@ -22,6 +22,14 @@ The application must emit telemetry. For an Aspire service using Service Default
 
 AppHost declarations beginning with `OTEL_EXPORTER_OTLP_`, plus `OTEL_SDK_DISABLED` or `OTEL_CONFIG_FILE`, suppress automatic exporter configuration by default. This keeps the Dashboard credential away from other collectors. If application code selects its own endpoint, turn off automatic configuration. Explicit service names and resource attributes remain [Worker bindings](../../guides/containers/#environment--configuration) that you must configure.
 
+## Azure Container Apps
+
+For apps enrolled with [`WithSharedDashboard`](../deployment/#share-with-azure-container-apps), the integration supplies the OTLP/HTTP protobuf endpoint and passes the authorization header through a secure Azure deployment parameter. Enable an OTLP exporter in the API, for example through Aspire Service Defaults. The service name defaults to the AppHost resource name. Resource attributes identify the application, environment and Azure platform.
+
+Explicit exporter settings take precedence by default. If the API already sends data to another collector, decide whether to keep that configuration or use Dashboard [forwarding](#forwarding-and-retention). Keep deployment state private. For isolated tests, `aspire deploy --clear-cache` clears the selected environment's cache and avoids saving deployment state. Only use it with a dedicated test environment. Never place an OTLP credential in a Pages build variable or browser script.
+
+In the [hybrid sample](https://github.com/AvantiPoint/AvantiPoint.Aspire/tree/master/samples/hybrid), a Worker calls the public Azure API and logs the request ID returned by the API. Search for that ID in **Structured logs** to compare both services. Use the API log's trace link to inspect the corresponding span. The request ID can link records even if the two exporters produced separate traces.
+
 ## Worker logs and traces
 
 [Cloudflare's native export](https://developers.cloudflare.com/workers/observability/opentelemetry-export/) sends Worker **logs and traces** over OTLP/HTTP JSON. Application metrics require separate instrumentation. Enable the [observability permissions](../../getting-started/api-tokens/#dashboard-permissions) and make sure the ingestion hostname is reachable for Cloudflare's destination validation.

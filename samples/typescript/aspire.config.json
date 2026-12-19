@@ -7,11 +7,13 @@
     "version": "17.0.2"
   },
   "packages": {
+    "Aspire.Hosting.Azure.AppContainers": "17.0.2",
     "Aspire.Hosting.Dotnet": "17.0.2",
     "Aspire.Hosting.JavaScript": "17.0.2",
     "Aspire.Hosting.PostgreSQL": "17.0.2",
     "AvantiPoint.Aspire.Hosting.Cloudflare": "../../src/AvantiPoint.Aspire.Hosting.Cloudflare/AvantiPoint.Aspire.Hosting.Cloudflare.csproj",
     "AvantiPoint.Aspire.Hosting.Cloudflare.AI": "../../src/AvantiPoint.Aspire.Hosting.Cloudflare.AI/AvantiPoint.Aspire.Hosting.Cloudflare.AI.csproj",
+    "AvantiPoint.Aspire.Hosting.Cloudflare.Azure": "../../src/AvantiPoint.Aspire.Hosting.Cloudflare.Azure/AvantiPoint.Aspire.Hosting.Cloudflare.Azure.csproj",
     "AvantiPoint.Aspire.Hosting.Cloudflare.D1": "../../src/AvantiPoint.Aspire.Hosting.Cloudflare.D1/AvantiPoint.Aspire.Hosting.Cloudflare.D1.csproj",
     "AvantiPoint.Aspire.Hosting.Cloudflare.Hyperdrive": "../../src/AvantiPoint.Aspire.Hosting.Cloudflare.Hyperdrive/AvantiPoint.Aspire.Hosting.Cloudflare.Hyperdrive.csproj",
     "AvantiPoint.Aspire.Hosting.Cloudflare.KV": "../../src/AvantiPoint.Aspire.Hosting.Cloudflare.KV/AvantiPoint.Aspire.Hosting.Cloudflare.KV.csproj",

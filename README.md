@@ -10,13 +10,14 @@ Hosting and .NET client integrations for modeling, provisioning and deploying Cl
 
 See the [service overview](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/getting-started/introduction/) for supported resources and emulator behavior. The project is under active development. Preflight verifies token activeness; service APIs enforce permissions during provisioning and deployment.
 
-[Deploy to Azure and Cloudflare together](samples/hybrid/README.md) with one `aspire deploy` command. The sample deploys a .NET 11 API to Azure Container Apps and builds an Astro site for Cloudflare Pages using the API's public HTTPS URL.
+[Deploy to Azure and Cloudflare together](samples/hybrid/README.md) with one `aspire deploy` command. Inspect a .NET 11 API on Azure Container Apps, an Astro site on Cloudflare Pages and a Cloudflare Worker in one Aspire Dashboard. Use a request ID to follow a Worker call into the API.
 
 ## Packages
 
 | Package | Description |
 | --- | --- |
 | `AvantiPoint.Aspire.Hosting.Cloudflare` | Cloudflare environment, Aspire Dashboard, publish/deploy pipeline, token verification, Containers and custom domains. |
+| [`AvantiPoint.Aspire.Hosting.Cloudflare.Azure`](src/AvantiPoint.Aspire.Hosting.Cloudflare.Azure/README.md) | Share the Cloudflare Dashboard with Azure Container Apps. Includes OTLP settings, resource relationships and optional HTTPS health checks. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.R2` | R2 bucket hosting: provisioning via the Cloudflare API plus a local MinIO S3 emulator (`.RunAsEmulator()`) for `aspire run`. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.D1` | D1 database hosting: provisioning via the Cloudflare API plus a local SQLite emulator (`.RunAsEmulator()`) for `aspire run`. |
 | `AvantiPoint.Aspire.Hosting.Cloudflare.Pages` | Cloudflare Pages hosting: `.PublishAsCloudflarePages(...)` attaches to an Aspire JavaScript app (`AddViteApp`/`AddNodeApp`) and deploys its build output. |
@@ -44,6 +45,8 @@ Use Aspire 17.0.2 with a .NET 10 SDK. Follow the [quickstart](https://avantipoin
 `AddCloudflareEnvironment()` includes a hosted Aspire Dashboard by default. Local runs use the standard Aspire Dashboard. Deployment adds a Cloudflare Container and Workers, protects the UI with Cloudflare Access and uses a dedicated read-only token for live status. Review the [prerequisites and examples](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/dashboard/deployment/), [permissions](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/getting-started/api-tokens/#dashboard-permissions) and [operating costs](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/dashboard/operations/) before deploying.
 
 The default interactive policy admits the deploying user. For CI, configure an explicit audience. To skip the hosted Dashboard in C#, use `builder.AddCloudflareEnvironment().WithDashboard(false)`. In TypeScript, use `await environment.withDashboard({ enabled: false })` on the Cloudflare environment. This leaves previously deployed resources in place.
+
+For a [shared Dashboard](https://avantipoint.github.io/AvantiPoint.Aspire/cloudflare/dashboard/deployment/#share-with-azure-container-apps), create `var dashboard = cloudflare.AddSharedDashboard("shared-dashboard");` and call `.WithComputeEnvironment(azure).WithSharedDashboard(dashboard)` on each Azure app to include. This disables the managed Dashboard for that Azure environment during deployment. Cloudflare Access governs the combined view.
 
 ## Development
 

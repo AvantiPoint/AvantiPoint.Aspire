@@ -23,10 +23,19 @@ The Worker protects browser sessions with Cloudflare Access. The private Resourc
 | Workers | Deployment information and available endpoints. An idle Worker has no continuous process to check. |
 | Cloudflare Containers | Application state and instance counts. Zero active instances can mean the service is sleeping. Send a request before diagnosing a cold start. |
 | Pages | Deployment status. Confirm the frontend also calls the intended API URL. |
+| Azure Container Apps | Enrolled apps under their Azure environment, public ingress URLs when available and optional HTTP health observations. |
 | R2, D1, KV, Queues, Vectorize and Hyperdrive | Provider metadata for the configured resource. Provisioning alone does not verify that the application can read or write data. |
 | Workers AI and AI Gateway | Workers AI is a logical resource. A configured gateway has separate provider metadata. |
 
 A missing status can mean that Cloudflare has no equivalent health signal or the token cannot read it. Verify the account, resource name and permissions before concluding a service is down. Make a real application request to test readiness.
+
+## Azure health checks
+
+The [shared Dashboard](../deployment/#share-with-azure-container-apps) reads Azure resource names and relationships from the AppHost and resolves ingress URLs from deployment outputs. It has no Azure management credential. The Azure environment groups the enrolled apps. The Dashboard does not discover other apps in that environment or report replica counts, Azure console streams or Azure restart commands.
+
+With live monitoring enabled, `healthPath: "/health"` requests an unauthenticated HTTPS GET on each poll. Choose a safe, read-only route on a public `*.azurecontainerapps.io` endpoint. The probe accepts no query string, follows no redirects and sends no Cloudflare credentials. A 2xx response indicates healthy, a 5xx indicates unhealthy and other responses or timeouts leave health unknown. The HTTP result describes the route, not the process lifecycle.
+
+Polling can generate traces, increase costs and keep a scale-to-zero Container App awake. Omit `healthPath` to keep the resource and [application telemetry](../telemetry/#azure-container-apps) without generating probe requests.
 
 ## Console logs
 
