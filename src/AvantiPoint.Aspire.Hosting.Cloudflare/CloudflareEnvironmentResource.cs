@@ -29,6 +29,7 @@ public sealed class CloudflareEnvironmentResource : Resource, IComputeEnvironmen
 
     internal CloudflareDashboardOptions DashboardOptions { get; } = new();
     internal Dashboard.DashboardDeployment? Dashboard { get; set; }
+    internal SharedDashboardResource? SharedDashboard { get; set; }
 
     /// <summary>The permission scopes required by the resources targeting this environment.</summary>
     public IReadOnlyCollection<string> RequiredScopes => _requiredScopes;

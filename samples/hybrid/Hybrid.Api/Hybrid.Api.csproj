@@ -3,4 +3,8 @@
     <TargetFramework>net11.0</TargetFramework>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
+  <Import Project="../../playground/ServiceDefaults.props" />
+  <ItemGroup>
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+  </ItemGroup>
 </Project>

@@ -10,5 +10,7 @@
     <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.JavaScript" />
     <ProjectReference Include="../../../src/AvantiPoint.Aspire.Hosting.Cloudflare.Pages/AvantiPoint.Aspire.Hosting.Cloudflare.Pages.csproj" />
+    <ProjectReference Include="../../../src/AvantiPoint.Aspire.Hosting.Cloudflare.Azure/AvantiPoint.Aspire.Hosting.Cloudflare.Azure.csproj" />
+    <Compile Include="../Hybrid.Worker/HybridWorker.cs" Link="HybridWorker.cs" />
   </ItemGroup>
 </Project>

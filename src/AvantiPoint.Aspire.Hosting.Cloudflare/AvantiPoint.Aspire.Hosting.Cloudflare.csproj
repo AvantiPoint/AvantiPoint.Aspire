@@ -25,6 +25,7 @@
     <!-- Satellite hosting packages and tests consume internal services (token validator, API client). -->
     <InternalsVisibleTo Include="AvantiPoint.Aspire.Hosting.Cloudflare.R2" />
     <InternalsVisibleTo Include="AvantiPoint.Aspire.Hosting.Cloudflare.Pages" />
+    <InternalsVisibleTo Include="AvantiPoint.Aspire.Hosting.Cloudflare.Azure" />
     <InternalsVisibleTo Include="AvantiPoint.Aspire.Hosting.Cloudflare.D1" />
     <InternalsVisibleTo Include="AvantiPoint.Aspire.Hosting.Cloudflare.AI" />
     <InternalsVisibleTo Include="AvantiPoint.Aspire.Hosting.Cloudflare.Vectorize" />

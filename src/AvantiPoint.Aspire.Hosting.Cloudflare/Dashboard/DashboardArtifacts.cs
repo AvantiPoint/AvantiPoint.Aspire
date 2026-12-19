@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Aspire.Hosting;
+using Aspire.Hosting.ApplicationModel;
 using AvantiPoint.Aspire.Cloudflare.ResourceService.Model;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard.Access;
 
@@ -8,6 +10,26 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Dashboard;
 internal static class DashboardArtifacts
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    internal static async Task ResolveSharedEndpointsAsync(DashboardDeployment plan, SharedDashboardResource shared,
+        DistributedApplicationExecutionContext execution, CancellationToken ct)
+    {
+        var inventory = plan.SharedInventory ?? throw new InvalidOperationException("Publish the shared Dashboard before deploying.");
+        foreach (var (app, member) in shared.Members)
+        {
+            if (member.PublicUrl is null) continue;
+            var value = await member.PublicUrl.GetValueAsync(new ValueProviderContext
+            {
+                ExecutionContext = execution, Caller = app
+            }, ct).ConfigureAwait(false);
+            if (!AzureContainerAppEndpoint.TryGetOrigin(value, out var origin))
+                throw new InvalidOperationException($"Azure did not supply a public Container Apps HTTPS origin for '{app.Name}'.");
+            inventory.Resources.Single(r => r.Name == app.Name && r.Type == "AzureContainerApp")
+                .Endpoints["https"] = origin.AbsoluteUri;
+        }
+        await File.WriteAllTextAsync(Path.Combine(plan.Directory, "resources.json"), JsonSerializer.Serialize(inventory, Json), ct)
+            .ConfigureAwait(false);
+    }
 
     public static async Task WriteContainerAsync(string directory, string imageReference, DashboardInventory inventory, CancellationToken ct)
     {

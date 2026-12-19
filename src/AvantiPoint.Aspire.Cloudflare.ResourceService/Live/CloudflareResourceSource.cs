@@ -42,7 +42,13 @@ internal sealed class CloudflareResourceSource : IResourceSource
             var next = new ResourceSnapshot[_resources.Count];
             await Parallel.ForEachAsync(Enumerable.Range(0, next.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
-                async (index, ct) => next[index] = await discovery.InspectAsync(_settings.Inventory.Resources[index], ct));
+                async (index, ct) =>
+                {
+                    var resource = _settings.Inventory.Resources[index];
+                    next[index] = resource.Type is "AzureContainerApp" or "AzureContainerAppEnvironment"
+                        ? await AzureContainerAppProbe.InspectAsync(_http, _settings, resource, ct)
+                        : await discovery.InspectAsync(resource, ct);
+                });
             _cached = next;
             _expires = _clock.GetUtcNow() + _settings.Interval;
             return next;

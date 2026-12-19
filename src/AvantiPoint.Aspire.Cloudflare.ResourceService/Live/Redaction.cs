@@ -13,11 +13,10 @@ internal static class Redaction
     public static string Scrub(string value) =>
         value.Length > 4096 || Sensitive.IsMatch(value) ? "[redacted]" : value;
 
-    public static string Scrub(string value, LiveSettings settings)
-    {
-        if ((!string.IsNullOrEmpty(settings.ReadToken) && value.Contains(settings.ReadToken, StringComparison.Ordinal)) ||
-            (!string.IsNullOrEmpty(settings.CommandToken) && value.Contains(settings.CommandToken, StringComparison.Ordinal)))
-            return "[redacted]";
-        return Scrub(value);
-    }
+    public static bool ContainsCredential(string value, LiveSettings settings) =>
+        (!string.IsNullOrEmpty(settings.ReadToken) && value.Contains(settings.ReadToken, StringComparison.Ordinal)) ||
+        (!string.IsNullOrEmpty(settings.CommandToken) && value.Contains(settings.CommandToken, StringComparison.Ordinal));
+
+    public static string Scrub(string value, LiveSettings settings) =>
+        ContainsCredential(value, settings) ? "[redacted]" : Scrub(value);
 }

@@ -14,10 +14,26 @@ internal sealed class DashboardImageResolver(HttpClient httpClient)
     private const string OciIndex = "application/vnd.oci.image.index.v1+json";
     private static readonly string[] Repositories = ["aspire/dashboard", "dotnet/aspire-dashboard"];
 
+    // Aspire's SDK selects Dashboard tooling from the resolved AppHost package.
+    // A transitive Aspire.Hosting reference can be a different patch.
+    internal static Assembly ResolveAppHostAssembly(Func<AssemblyName, Assembly> load)
+    {
+        try
+        {
+            return load(new AssemblyName("Aspire.Hosting.AppHost"));
+        }
+        catch (FileNotFoundException)
+        {
+            // The TypeScript integration host references Aspire.Hosting at sdk.version
+            // and does not include the .NET AppHost package.
+            return typeof(IDistributedApplicationBuilder).Assembly;
+        }
+    }
+
     private static string AppHostVersion =>
-        typeof(IDistributedApplicationBuilder).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+        ResolveAppHostAssembly(Assembly.Load).GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion.Split('+')[0]
-        ?? throw new InvalidOperationException("Cannot determine the Aspire.Hosting version. Select an explicit Dashboard version.");
+        ?? throw new InvalidOperationException("Cannot determine the Aspire AppHost SDK version. Check the AppHost package version.");
 
     public async Task<DashboardImage> ResolveAsync(string? version, CancellationToken cancellationToken)
     {
@@ -84,7 +100,7 @@ internal sealed class DashboardImageResolver(HttpClient httpClient)
             ?? throw Unavailable(latest.Version.ToString());
         return servicingLine is null ? selected : selected with
         {
-            Warning = $"Microsoft has no Dashboard image for Aspire.Hosting {requested}. Using compatible {selected.Version} from the same servicing line. Set an exact Dashboard version to require that release."
+            Warning = $"Microsoft has no Dashboard image for Aspire AppHost SDK {requested}. Using compatible {selected.Version} from the same servicing line."
         };
     }
 

@@ -10,7 +10,7 @@ internal sealed class DashboardResourceMapper(ResourceServerOptions options)
     // This is when the service's inventory was created, never a container start time.
     private readonly DateTimeOffset _inventoryCreatedAt = DateTimeOffset.UtcNow;
 
-    internal bool CanRestart(ResourceSnapshot snapshot) => options.AllowRestart &&
+    internal bool CanRestart(ResourceSnapshot snapshot) => options.AllowRestart && snapshot.Type == "Container" &&
         snapshot.Commands.Contains("restart", StringComparer.Ordinal);
 
     internal string Scrub(string value) => options.ContainsCredential(value) ? "[redacted]" : Redaction.Scrub(value);
@@ -49,7 +49,7 @@ internal sealed class DashboardResourceMapper(ResourceServerOptions options)
         {
             result.HealthReports.Add(new HealthReport
             {
-                Key = "Cloudflare",
+                Key = snapshot.Type == "AzureContainerApp" ? "HTTPS probe" : "Cloudflare",
                 Status = Enum.Parse<HealthStatus>(snapshot.Health),
             });
             result.StateStyle = snapshot.Health switch
@@ -77,7 +77,7 @@ internal sealed class DashboardResourceMapper(ResourceServerOptions options)
         {
             // A valid public script name can match the heuristic for opaque secrets.
             // Only reuse the validated identity already exposed as the resource name.
-            if (key == "service.name" && snapshot.Type == "Worker")
+            if (key == "service.name" && snapshot.Type is "Worker" or "AzureContainerApp")
             {
                 AddProperty(key, result.Name, highlighted: true);
                 continue;

@@ -33,6 +33,7 @@ internal static class DashboardPipeline
         step.Logger.LogInformation("Publishing Aspire Dashboard {Version} at digest {Digest}.", image.Version, image.Digest);
         var inventory = await DashboardInventoryBuilder.BuildAsync(plan.ApplicationName, plan.EnvironmentName, environment,
             step.Model, step.ExecutionContext, ct).ConfigureAwait(false);
+        if (environment.SharedDashboard is not null) plan.SharedInventory = inventory;
         await DashboardArtifacts.WriteContainerAsync(plan.Directory, image.Reference, inventory, ct).ConfigureAwait(false);
         await DashboardArtifacts.WriteWorkersAsync(plan, environment.DashboardOptions, null, ct).ConfigureAwait(false);
     }
@@ -42,6 +43,8 @@ internal static class DashboardPipeline
         var step = context.Step;
         var ct = step.CancellationToken;
         var options = context.Environment.DashboardOptions;
+        if (context.Environment.SharedDashboard is { } shared)
+            await DashboardArtifacts.ResolveSharedEndpointsAsync(plan, shared, step.ExecutionContext, ct).ConfigureAwait(false);
         var config = step.Services.GetRequiredService<IConfiguration>();
         var secrets = DashboardCredentials.Resolve(plan, options, config, context.ApiToken);
         var isCi = new[] { "CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "BUILDKITE", "JENKINS_URL" }

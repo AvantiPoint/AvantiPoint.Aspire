@@ -25,7 +25,26 @@ await cloudflare.configureDashboard(async options => {
 });
 ```
 
-For a deployment without the dashboard, replace the callback with `await cloudflare.withDashboard({ enabled: false });`. The Worker/R2 publishing fixture uses this option to limit the resources it deploys. The interop check exercises dashboard configuration, version and domain selection without provisioning resources.
+The deployed Dashboard follows the AppHost SDK version by default. For a deployment without the Dashboard, replace the callback with `await cloudflare.withDashboard({ enabled: false });`. The Worker/R2 publishing fixture uses this option to limit the resources it deploys.
+
+### Share the Dashboard with Azure Container Apps
+
+The sample's `aspire.config.json` includes `Aspire.Hosting.Azure.AppContainers` and `AvantiPoint.Aspire.Hosting.Cloudflare.Azure`. To enroll the [hybrid sample's .NET 11 API](../hybrid/README.md), add these lines after configuring `cloudflare` and before building the AppHost.
+
+```ts
+const dashboard = await cloudflare.addSharedDashboard('shared-dashboard');
+const azure = await builder.addAzureContainerAppEnvironment('azure');
+await builder.addDotnetProject('azure-api', '../hybrid/Hybrid.Api/Hybrid.Api.csproj', {
+    excludeLaunchProfile: true
+})
+    .withHttpEndpoint({ name: 'http' })
+    .withExternalHttpEndpoints()
+    .withComputeEnvironment(azure)
+    .withEnvironment('SITE_ORIGIN', 'https://example.pages.dev')
+    .withSharedDashboard(dashboard, { healthPath: '/health' });
+```
+
+Replace the example site origin with your actual site. Use the same Dashboard reference for every Azure app you want to enroll. Deployment disables the Azure-managed Dashboard for the entire Container Apps environment. The enrolled APIs send OpenTelemetry to the protected Cloudflare receiver. The optional health check requires a public endpoint. Local development keeps Aspire's local Dashboard.
 
 ## APIs and overloads
 
@@ -58,7 +77,7 @@ The `ParameterDefault` overload of `AddDeploymentParameter` remains a C# API; Ty
 
 ## Model-only interop validation
 
-`validate.mts` exercises resource identity, builder/environment overloads, references, Vectorize enums, PostgreSQL/Hyperdrive and Worker/Pages/AI/Container options callbacks across the real TypeScript-to-.NET connection. It also evaluates an environment callback through Aspire's execution-configuration builder, without starting that resource. It exits before building, starting, provisioning or deploying the application model. Set a process-local flag when invoking the CLI:
+`validate.mts` exercises resource identity, shared Dashboard enrollment, builder/environment overloads, references, Vectorize enums, PostgreSQL/Hyperdrive and Worker/Pages/AI/Container options callbacks across the real TypeScript-to-.NET connection. It also evaluates an environment callback through Aspire's execution-configuration builder, without starting that resource. It exits before building, starting, provisioning or deploying the application model. Set a process-local flag when invoking the CLI.
 
 ```sh
 CLOUDFLARE_INTEROP_TEST=1 aspire run --non-interactive

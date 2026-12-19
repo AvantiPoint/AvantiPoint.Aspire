@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,22 @@ namespace AvantiPoint.Aspire.Hosting.Cloudflare.Tests.Dashboard.Images;
 public class DashboardImageResolverTests
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void Dotnet_hosts_follow_the_AppHost_package_even_when_Hosting_is_also_available()
+    {
+        var assembly = DashboardImageResolver.ResolveAppHostAssembly(Assembly.Load);
+        Assert.Equal("Aspire.Hosting.AppHost", assembly.GetName().Name);
+    }
+
+    [Fact]
+    public void Hosts_without_the_AppHost_package_use_the_SDK_hosting_assembly()
+    {
+        var assembly = DashboardImageResolver.ResolveAppHostAssembly(_ => throw new FileNotFoundException());
+        Assert.Equal("Aspire.Hosting", assembly.GetName().Name);
+        Assert.Throws<FileLoadException>(() =>
+            DashboardImageResolver.ResolveAppHostAssembly(_ => throw new FileLoadException()));
+    }
 
     [Fact]
     public async Task Default_uses_the_consuming_Aspire_package_and_pins_the_manifest()

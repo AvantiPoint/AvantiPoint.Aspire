@@ -1,6 +1,6 @@
 using Aspire.Hosting.ApplicationModel;
-using Aspire.Hosting.Pipelines;
 using AvantiPoint.Aspire.Hosting.Cloudflare;
+using AvantiPoint.Aspire.Hosting.Cloudflare.Azure;
 using AvantiPoint.Aspire.Hosting.Cloudflare.Pages;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -14,13 +14,24 @@ if (!System.Text.RegularExpressions.Regex.IsMatch(project, @"\A[a-z0-9](?:[a-z0-
 }
 
 var azure = builder.AddAzureContainerAppEnvironment("azure");
-var cloudflare = builder.AddCloudflareEnvironment("cloudflare").WithDashboard(false);
+var cloudflare = builder.AddCloudflareEnvironment("cloudflare").WithDashboard(options =>
+{
+    options.ApplicationName = project;
+    options.EnvironmentName = "hybrid";
+    if (builder.Configuration["DashboardEmail"] is { Length: > 0 } email)
+    {
+        options.AccessMode = CloudflareDashboardAccessMode.ExplicitUsers;
+        options.AllowedEmails = email;
+    }
+});
+var dashboard = cloudflare.AddSharedDashboard("shared-dashboard");
 
 var api = builder.AddDotnetProject("api", "../Hybrid.Api/Hybrid.Api.csproj",
         options => options.ExcludeLaunchProfile = true)
     .WithHttpEndpoint(port: deploying ? null : 5278)
     .WithExternalHttpEndpoints()
     .WithComputeEnvironment(azure)
+    .WithSharedDashboard(dashboard, healthPath: "/health")
     .PublishAsAzureContainerApp((_, app) => app.Template.Scale.MinReplicas = 0)
     .WithEnvironment("SITE_ORIGIN", deploying ? $"https://{project}.pages.dev" : "http://localhost:4321")
     .WithEnvironment("API_REGION", deploying ? builder.Configuration["Azure:Location"] ?? "Azure" : "Local");
@@ -39,14 +50,8 @@ if (deploying)
 {
     // The public hostname is an Azure deployment output. Astro needs it when generating static assets.
     var url = azure.Resource.GetEndpointPropertyExpression(api.GetEndpoint("http").Property(EndpointProperty.Url));
-    site.WithEnvironment("PUBLIC_API_URL", url);
-    builder.Pipeline.AddPipelineConfiguration(context =>
-    {
-        var deployments = context.GetSteps(WellKnownPipelineTags.DeployCompute);
-        context.Steps.Where(step => step.Name == $"cloudflare-deploy-{cloudflare.Resource.Name}")
-            .DependsOn(deployments);
-        return Task.CompletedTask;
-    });
+    site.WithEnvironment("PUBLIC_API_URL", url).WithReferenceRelationship(api);
+    HybridWorker.Add(cloudflare, project, url, api.Resource);
 }
 else
 {

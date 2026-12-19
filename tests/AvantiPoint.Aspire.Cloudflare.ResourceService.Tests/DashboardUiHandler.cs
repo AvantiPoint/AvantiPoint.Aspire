@@ -6,7 +6,7 @@ using Xunit;
 
 namespace AvantiPoint.Aspire.Cloudflare.ResourceService.Tests;
 
-// Only the Cloudflare HTTP boundary is replaced. The live resource provider, polling,
+// Only provider HTTP boundaries are replaced. The live resource provider, polling,
 // gRPC server, Blazor circuit and Dashboard command executor run unmodified.
 internal sealed class DashboardUiHandler : HttpMessageHandler
 {
@@ -21,6 +21,12 @@ internal sealed class DashboardUiHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var uri = request.RequestUri!;
+        if (uri.AbsoluteUri == "https://orders.sample.eastus2.azurecontainerapps.io/health")
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Empty(request.Headers);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
         if (uri.AbsoluteUri == "https://store-api.probe.workers.dev/_aspire/restart")
         {
             Assert.Equal(HttpMethod.Post, request.Method);

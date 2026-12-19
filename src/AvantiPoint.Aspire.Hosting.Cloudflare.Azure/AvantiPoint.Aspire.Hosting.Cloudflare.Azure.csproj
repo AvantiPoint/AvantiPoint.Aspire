@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Title>AvantiPoint Aspire shared Dashboard for Azure Container Apps and Cloudflare</Title>
+    <Description>Connect Azure Container Apps to a Cloudflare-hosted Aspire Dashboard with protected OpenTelemetry export and live HTTPS health checks.</Description>
+    <PackageTags>aspire;hosting;dashboard;azure;cloudflare;opentelemetry</PackageTags>
+    <IsAspireHostingIntegration>true</IsAspireHostingIntegration>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../AvantiPoint.Aspire.Hosting.Cloudflare/AvantiPoint.Aspire.Hosting.Cloudflare.csproj" />
+    <PackageReference Include="Aspire.Hosting.Azure.AppContainers" />
+  </ItemGroup>
+</Project>

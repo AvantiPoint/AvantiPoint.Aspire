@@ -141,10 +141,14 @@ internal static class CloudflarePipelineSteps
     private static async Task PublishAsync(CloudflareEnvironmentResource env, PipelineStepContext ctx)
     {
         var publishContext = new CloudflarePublishContext { Step = ctx, Environment = env };
+        if (env.SharedDashboard is not null && !env.DashboardOptions.Enabled)
+            throw new InvalidOperationException("A shared Dashboard cannot be disabled on its hosting environment.");
         if (env.DashboardOptions.Enabled && ctx.ExecutionContext.IsPublishMode)
         {
             var (token, account) = await ResolveCredentialsAsync(env, ctx).ConfigureAwait(false);
             env.Dashboard = await DashboardPipeline.PrepareAsync(env, ctx, token, account).ConfigureAwait(false);
+            if (env.SharedDashboard is { } shared)
+                await shared.BindAsync(env.Dashboard, publishContext, token).ConfigureAwait(false);
         }
         foreach (var (resource, target) in ResourcesFor(env, ctx))
         {
