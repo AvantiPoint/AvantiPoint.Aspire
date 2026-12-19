@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        apphost: ['C#', TypeScript]
+        apphost: ['C#', TypeScript, Hybrid]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -39,6 +39,31 @@ jobs:
         run: |
           dotnet tool install Aspire.Cli --version 17.0.2 --tool-path "$RUNNER_TEMP/aspire"
           echo "$RUNNER_TEMP/aspire" >> "$GITHUB_PATH"
+      - uses: actions/setup-dotnet@v6.1.0
+        if: matrix.apphost == 'Hybrid'
+        with:
+          dotnet-version: 11.0.x
+      - name: Run the Azure and Cloudflare sample locally
+        if: matrix.apphost == 'Hybrid'
+        working-directory: samples/hybrid
+        run: |
+          npm ci --prefix Hybrid.Web
+          npm run check --prefix Hybrid.Web
+          dotnet build Hybrid.slnx
+          timeout 240s aspire run --apphost Hybrid.AppHost/Hybrid.AppHost.csproj --non-interactive > "$RUNNER_TEMP/hybrid.log" 2>&1 &
+          apphost=$!
+          trap 'kill "$apphost" 2>/dev/null || true' EXIT
+          for second in $(seq 1 180); do
+            if curl -fs --max-time 3 http://localhost:5278/health >/dev/null &&
+               curl -fs --max-time 3 http://localhost:4321/ >/dev/null; then
+              node smoke.mjs
+              exit 0
+            fi
+            if ! kill -0 "$apphost" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          echo "::error::The hybrid AppHost did not start both the API and Astro within the test window."
+          exit 1
       - name: Build and test solution with local Docker only
         if: matrix.apphost == 'C#'
         run: |

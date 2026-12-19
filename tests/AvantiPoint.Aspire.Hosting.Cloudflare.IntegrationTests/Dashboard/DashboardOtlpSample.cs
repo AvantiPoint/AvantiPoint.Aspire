@@ -28,6 +28,9 @@ internal sealed class DashboardOtlpSample(string service)
             traceId = TraceId, spanId = SpanId, timeUnixNano = now.ToString(),
             severityNumber = 9, body = new { stringValue = Message }
         };
+        // Keep both observations in completed windows. An omitted first start time
+        // makes older Dashboards fill the whole visible range from the Unix epoch.
+        var metricStart = (now - 25_000_000_000).ToString();
         var metric = new
         {
             name = Instrument,
@@ -35,8 +38,8 @@ internal sealed class DashboardOtlpSample(string service)
             {
                 dataPoints = new[]
                 {
-                    new { timeUnixNano = (now - 10_000_000_000).ToString(), asDouble = 1d },
-                    new { timeUnixNano = now.ToString(), asDouble = 42.375 }
+                    new { startTimeUnixNano = metricStart, timeUnixNano = (now - 15_000_000_000).ToString(), asDouble = 1d },
+                    new { startTimeUnixNano = metricStart, timeUnixNano = (now - 5_000_000_000).ToString(), asDouble = 42.375 }
                 }
             }
         };

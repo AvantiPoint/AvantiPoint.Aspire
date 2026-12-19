@@ -170,10 +170,25 @@ public sealed class DashboardContainerTests
                 .GetByText(displayedId, new() { Exact = true }).First.WaitForAsync();
 
             // A listed instrument alone doesn't prove the Dashboard stored its data.
-            var metricPath = $"metrics/resource/api?meter={DashboardOtlpSample.Meter}&instrument={DashboardOtlpSample.Instrument}&view=Table";
+            var metricPath = $"metrics/resource/api?meter={DashboardOtlpSample.Meter}&instrument={DashboardOtlpSample.Instrument}";
             await page.GotoAsync(new Uri(frontend, metricPath).AbsoluteUri);
-            await page.Locator(".metrics-chart").GetByText(DashboardOtlpSample.Instrument, new() { Exact = true }).First.WaitForAsync();
-            await page.Locator("#metric-table-container").GetByText("42.375", new() { Exact = true }).First.WaitForAsync();
+            var chart = page.Locator(".metrics-chart");
+            await chart.GetByText(DashboardOtlpSample.Instrument, new() { Exact = true }).First.WaitForAsync();
+
+            // The Dashboard loads metric tabs lazily. Select the table after the
+            // instrument has mounted, then require a value from the rendered rows.
+            try
+            {
+                await chart.Locator("#tab-Table").ClickAsync();
+                var table = chart.Locator("#metric-table-container");
+                await table.WaitForAsync();
+                await table.GetByText("42.375", new() { Exact = true }).First.WaitForAsync();
+            }
+            catch (TimeoutException ex)
+            {
+                var body = (await chart.InnerTextAsync()).Replace(key, "[redacted]", StringComparison.Ordinal);
+                Assert.Fail($"Metric table timeout. {ex.Message} Chart: {body[..Math.Min(500, body.Length)]}");
+            }
 
             var logs = await DockerAsync(["logs", name], ct);
             Assert.False(logs.Contains(key, StringComparison.Ordinal), "The Dashboard leaked a test credential.");
