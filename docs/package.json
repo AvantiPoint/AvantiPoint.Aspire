@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && node scripts/check-social.mjs",
+    "build": "astro build && node scripts/check-social.mjs && node scripts/check-package-examples.mjs",
+    "test": "node --test scripts/release-version.test.mjs",
     "preview": "astro preview",
     "check": "astro check"
   },
