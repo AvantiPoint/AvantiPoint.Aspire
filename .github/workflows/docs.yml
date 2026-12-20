@@ -6,21 +6,31 @@ on:
     paths:
       - 'docs/**'
       - '.github/workflows/docs.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs.yml'
+  # Release runs twice. Only the published-release run pushes the signed packages.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Allow one concurrent deployment; don't cancel an in-progress publish.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.event.number) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
   build:
     name: Build docs (Astro Starlight)
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,6 +38,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v7.2.0
@@ -35,6 +47,21 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: docs/package-lock.json
+
+      - name: Test package version selection
+        run: npm test
+
+      # Resolve the latest stable release on every deployment so later docs edits
+      # and reruns of older workflows cannot reset the published package version.
+      - name: Wait for the released packages on NuGet.org
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 40
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets |
+            node scripts/release-version.mjs >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci
@@ -46,12 +73,18 @@ jobs:
         run: npm run build
 
       - name: Upload artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: docs/dist
 
   deploy:
     name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     needs: build
     runs-on: ubuntu-latest
     environment:

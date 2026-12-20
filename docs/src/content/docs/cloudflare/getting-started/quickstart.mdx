@@ -3,8 +3,8 @@ title: "Cloudflare Quickstart"
 description: "Connect an R2 bucket, a .NET API, and a Pages frontend with C# or TypeScript AppHost examples, from local emulation to Cloudflare deployment."
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
-
+import { Code, Tabs, TabItem } from '@astrojs/starlight/components';
+import { packageVersion } from '../../../../package-version.mjs';
 
 Connect an R2 bucket, a .NET API and a Vite frontend on Pages. For an existing AppHost, read [Upgrade to Aspire 17](../upgrade-to-aspire-17/) first.
 
@@ -26,21 +26,18 @@ Both examples include the [Aspire Dashboard](../../dashboard/deployment/) by def
 
 ## 2. Install packages and wire up the AppHost
 
-Use Aspire CLI 17.0.2 and a .NET 10 SDK. Install matching available AvantiPoint 17.0 packages from your package feed. Replace the package-version placeholder with that available version.
+Use a .NET 10 SDK and Aspire CLI 17.0.2. Install the AvantiPoint hosting and client packages at **{packageVersion}** from [NuGet.org](https://www.nuget.org/packages/AvantiPoint.Aspire.Hosting.Cloudflare/). Keep the Microsoft Aspire packages at 17.0.2.
 
 <Tabs syncKey="apphost-language">
 <TabItem label="C#">
 
-```bash
-export AVANTIPOINT_VERSION="<available-17.0-package-version>"
-dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare --version "$AVANTIPOINT_VERSION"
-dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.R2 --version "$AVANTIPOINT_VERSION"
-dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.Pages --version "$AVANTIPOINT_VERSION"
-dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Extensions --version "$AVANTIPOINT_VERSION"
+<Code lang="bash" code={`dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare --version ${packageVersion}
+dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.R2 --version ${packageVersion}
+dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.Pages --version ${packageVersion}
+dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Extensions --version ${packageVersion}
 dotnet add AppHost/AppHost.csproj package Aspire.Hosting.JavaScript --version 17.0.2
 dotnet add AppHost/AppHost.csproj package Aspire.Hosting.AppHost --version 17.0.2
-dotnet add AppHost/AppHost.csproj package Aspire.Hosting.Dotnet --version 17.0.2
-```
+dotnet add AppHost/AppHost.csproj package Aspire.Hosting.Dotnet --version 17.0.2`} />
 
 Start with a `net10.0` console project for the AppHost. `AddDotnetProject` takes a path relative to the AppHost directory, so you can reference the API directly by its project file.
 
@@ -49,20 +46,18 @@ Start with a `net10.0` console project for the AppHost. `AddDotnetProject` takes
 
 Create `aspire.config.json` alongside `apphost.mts`:
 
-```json
-{
+<Code lang="json" code={`{
   "appHost": { "path": "apphost.mts", "language": "typescript/nodejs" },
   "sdk": { "version": "17.0.2" },
   "packages": {
     "Aspire.Hosting.Dotnet": "17.0.2",
     "Aspire.Hosting.JavaScript": "17.0.2",
-    "AvantiPoint.Aspire.Hosting.Cloudflare": "<available-17.0-package-version>",
-    "AvantiPoint.Aspire.Hosting.Cloudflare.R2": "<available-17.0-package-version>",
-    "AvantiPoint.Aspire.Hosting.Cloudflare.Pages": "<available-17.0-package-version>",
-    "AvantiPoint.Aspire.Hosting.Extensions": "<available-17.0-package-version>"
+    "AvantiPoint.Aspire.Hosting.Cloudflare": "${packageVersion}",
+    "AvantiPoint.Aspire.Hosting.Cloudflare.R2": "${packageVersion}",
+    "AvantiPoint.Aspire.Hosting.Cloudflare.Pages": "${packageVersion}",
+    "AvantiPoint.Aspire.Hosting.Extensions": "${packageVersion}"
   }
-}
-```
+}`} />
 
 ```bash
 npm init -y
@@ -154,9 +149,7 @@ Each resource resolves the single Cloudflare environment for you. With more than
 
 In the API (or any service) project:
 
-```bash
-dotnet add Api/Api.csproj package AvantiPoint.Aspire.Cloudflare.R2 --version "<available-17.0-package-version>"
-```
+<Code lang="bash" code={`dotnet add Api/Api.csproj package AvantiPoint.Aspire.Cloudflare.R2 --version ${packageVersion}`} />
 
 ```csharp
 using AvantiPoint.Aspire.Cloudflare.R2;

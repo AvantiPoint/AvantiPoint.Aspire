@@ -4,6 +4,7 @@ description: "Move C# and TypeScript AppHosts from Aspire 13.6 to 17.0.2 and pre
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { packageVersion } from '../../../../package-version.mjs';
 
 Upgrade the AppHost and prepare its deployed configuration together. If you use Cloudflare Containers, configure each existing Worker before deploying the new version. Local emulators still work without Cloudflare credentials.
 
@@ -11,7 +12,7 @@ Upgrade the AppHost and prepare its deployed configuration together. If you use 
 
 Use a .NET 10 SDK and Aspire CLI 17.0.2 locally and in CI. For a global .NET tool installation, run `dotnet tool update -g Aspire.Cli --version 17.0.2`. Check the active CLI with `aspire --version`.
 
-Choose an available **17.0** version of the AvantiPoint packages from your feed and update hosting and client projects together. The AvantiPoint patch number comes from the build and can differ from the Aspire patch number.
+Update all AvantiPoint hosting and client packages together to **{packageVersion}**. The AvantiPoint and Microsoft Aspire packages have independent patch versions.
 
 <Tabs syncKey="apphost-language">
 <TabItem label="C#">

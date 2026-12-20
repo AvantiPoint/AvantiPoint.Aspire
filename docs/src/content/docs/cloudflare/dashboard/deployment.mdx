@@ -3,7 +3,8 @@ title: "Deploy the Aspire Dashboard"
 description: "Deploy the official Aspire Dashboard to Cloudflare from C# or TypeScript with Cloudflare Access, CI policies and separate telemetry and browser hostnames."
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Code, Tabs, TabItem } from '@astrojs/starlight/components';
+import { packageVersion } from '../../../../package-version.mjs';
 
 `AddCloudflareEnvironment()` includes the official Aspire Dashboard by default. It shows the resources deployed to that environment and accepts OpenTelemetry data from your services. The local `aspire run` Dashboard stays on your development machine.
 
@@ -13,7 +14,7 @@ A deployment adds billable resources even for an AppHost that otherwise provisio
 
 ## Before you start
 
-- Follow the [quickstart](../../getting-started/quickstart/) for Aspire 17.0.2, .NET 10 and the AvantiPoint 17.0 packages. The Dashboard ships with `AvantiPoint.Aspire.Hosting.Cloudflare`.
+- Follow the [quickstart](../../getting-started/quickstart/) for Aspire 17.0.2, .NET 10 and AvantiPoint packages **{packageVersion}**. The Dashboard ships with `AvantiPoint.Aspire.Hosting.Cloudflare`.
 - Prepare a Workers Paid account with Containers, a Workers subdomain (or custom hostnames for both endpoints) and an existing Cloudflare Zero Trust organization with a team domain. Check the [Cloudflare identity provider](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/cloudflare/) and the [permissions table](../../getting-started/api-tokens/#dashboard-permissions).
 - Install Docker with Linux AMD64 image support and Wrangler 4 with support for Containers and `deploy --secrets-file`.
 - Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` on the deployment host. Use a user token with User Details Read for the default interactive policy. Set `CLOUDFLARE_DASHBOARD_READ_TOKEN` to a separate [read-only token](../../getting-started/api-tokens/#live-resource-token) for live status. Store credentials in a secret manager.
@@ -61,6 +62,8 @@ From the AppHost directory, run `aspire deploy`. Open the Dashboard URL reported
 ## Share with Azure Container Apps
 
 Use one Cloudflare-hosted Dashboard for applications deployed by the same AppHost. Add `AvantiPoint.Aspire.Hosting.Cloudflare.Azure` to the AppHost alongside `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet` and `Aspire.Hosting.Azure.AppContainers`. This example assumes a web API with a public `/health` endpoint and [OpenTelemetry instrumentation](../telemetry/#azure-container-apps).
+
+<Code lang="bash" code={`dotnet add AppHost/AppHost.csproj package AvantiPoint.Aspire.Hosting.Cloudflare.Azure --version ${packageVersion}`} />
 
 ```csharp
 using Aspire.Hosting;
